@@ -386,6 +386,71 @@ class HassanAgroRepository(
         return true
     }
 
+    suspend fun softResetBusiness(
+        businessId: String,
+        confirmText: String,
+        reason: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (!confirmText.trim().equals("DELETE", ignoreCase = true)) {
+            return@withContext Result.failure(IllegalArgumentException("Please type DELETE to confirm soft reset."))
+        }
+        val business = businessDao.getById(businessId)
+            ?: return@withContext Result.failure(IllegalArgumentException("Business not found."))
+
+        val session = prefs.authSessionFlow.first()
+        val actorId = session.userId
+        val actorName = session.userName.ifBlank { "Owner" }
+        var serverResetConfirmed = false
+        var serverMessage: String? = null
+
+        if (AppSecurityVault.isConfigured(context) && session.authToken.isNotBlank()) {
+            // Best-effort push of any pending local changes first so the server backup snapshot captures everything
+            runCatching { syncWithCustomServer() }
+            runCatching {
+                val deviceId = prefs.ensureDeviceId()
+                val api = CustomServerClientFactory.createApi(context, session.authToken, deviceId)
+                val response = api.resetBusiness(
+                    id = businessId,
+                    request = com.example.data.remote.BusinessResetRequest(
+                        confirmText = "DELETE",
+                        reason = reason.trim()
+                    )
+                )
+                val body = response.body()
+                if (response.isSuccessful && body?.ok == true) {
+                    serverResetConfirmed = true
+                    serverMessage = body.message
+                    body.serverTime?.let { prefs.updateLastSyncTimestamp(it) }
+                } else if (response.code() == 403) {
+                    return@withContext Result.failure(
+                        IllegalStateException(body?.message ?: "Only a Business Owner or Admin can reset this business.")
+                    )
+                }
+            }
+        }
+
+        val now = System.currentTimeMillis()
+        val syncStatus = if (serverResetConfirmed) SyncStatus.SYNCED.name else SyncStatus.PENDING.name
+        var localCleared = 0
+
+        db.withTransaction {
+            localCleared += productDao.softDeleteByBusiness(businessId, now, actorId, actorName, syncStatus)
+            localCleared += invoiceDao.softDeleteByBusiness(businessId, now, actorId, actorName, syncStatus)
+            localCleared += customerDao.softDeleteByBusiness(businessId, now, actorId, actorName, syncStatus)
+            localCleared += expenseDao.softDeleteByBusiness(businessId, now, actorId, actorName, syncStatus)
+            localCleared += vendorDao.softDeleteByBusiness(businessId, now, actorId, actorName, syncStatus)
+            localCleared += vendorTransactionDao.softDeleteByBusiness(businessId, now, actorId, actorName, syncStatus)
+            localCleared += stockReturnDao.softDeleteByBusiness(businessId, now, actorId, actorName, syncStatus)
+        }
+
+        val finalMsg = when {
+            !serverMessage.isNullOrBlank() -> serverMessage!!
+            serverResetConfirmed -> "Business '${business.name}' soft-reset complete ($localCleared entries archived). Full backup saved on server."
+            else -> "Business '${business.name}' soft-reset locally ($localCleared entries cleared). Changes will sync when online."
+        }
+        Result.success(finalMsg)
+    }
+
     suspend fun saveBusinessLogoFromUri(businessId: String, uri: Uri): String? =
         withContext(Dispatchers.IO) {
             try {

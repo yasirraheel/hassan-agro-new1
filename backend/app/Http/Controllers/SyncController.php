@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\AuditLogService;
+use App\Services\BusinessResetService;
 use App\Services\RbacService;
 use App\Services\VendorLedgerService;
 use Illuminate\Http\JsonResponse;
@@ -15,7 +16,8 @@ class SyncController extends Controller
     public function __construct(
         private readonly RbacService $rbac,
         private readonly AuditLogService $audit,
-        private readonly VendorLedgerService $vendorLedger
+        private readonly VendorLedgerService $vendorLedger,
+        private readonly BusinessResetService $businessReset
     ) {
     }
 
@@ -38,6 +40,52 @@ class SyncController extends Controller
             'status' => 'ok',
             'serverTime' => $this->rbac->nowMs(),
             'message' => 'Business Manager Laravel Sync API ready',
+        ]);
+    }
+
+    public function resetBusiness(Request $request, string $id): JsonResponse
+    {
+        $auth = $this->rbac->authenticateApiRequest($request);
+        if (!$auth) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Unauthorized: session expired or invalid token',
+            ], 401);
+        }
+
+        $user = $auth['user'];
+        if ($user && (!$this->rbac->hasPermission($user, 'manage_businesses') || !$this->rbac->canAccessBusiness($user, $id))) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Only a Business Owner or Admin can reset this business.',
+            ], 403);
+        }
+
+        $confirmText = strtoupper(trim((string) $request->input('confirmText', '')));
+        if ($confirmText !== 'DELETE') {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Confirmation failed: please type DELETE to confirm soft reset.',
+            ], 422);
+        }
+
+        $reason = trim((string) $request->input('reason', ''));
+        $actor = $this->audit->actorFromApiUser($user, $request);
+        $result = $this->businessReset->softResetBusiness($id, $reason, $actor, 'ANDROID_APP');
+
+        if (!$result['ok']) {
+            return response()->json([
+                'ok' => false,
+                'message' => $result['message'],
+            ], 404);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'snapshotId' => $result['snapshotId'] ?? '',
+            'totalCleared' => $result['totalCleared'] ?? 0,
+            'serverTime' => $result['serverTime'] ?? $this->nowMs(),
+            'message' => $result['message'],
         ]);
     }
 

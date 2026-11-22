@@ -140,6 +140,18 @@
                                 </form>
                             @endif
                             <button type="button" class="btn btn-sm" onclick='openBusinessModal(@json($bObj))'>Customize / Edit</button>
+                            @php
+                                $bCounts = $businessResetCounts[$b->id] ?? [
+                                    'products' => 0, 'invoices' => 0, 'customers' => 0,
+                                    'expenses' => 0, 'vendors' => 0, 'vendor_transactions' => 0,
+                                    'stock_returns' => 0, 'total' => 0,
+                                ];
+                            @endphp
+                            <button type="button" class="btn btn-sm"
+                                    style="border-color:rgba(245,158,11,0.55); color:#B45309;"
+                                    onclick='openResetBusinessModal(@json($b->id), @json($b->name), @json($bCounts))'>
+                                Reset Data
+                            </button>
                             <form method="POST" action="{{ route('admin.businesses.delete', $b->id) }}" style="display:inline;"
                                   data-confirm-title="Remove Business"
                                   data-confirm-item="{{ $b->name }}"
@@ -156,6 +168,153 @@
                 @endforelse
             </tbody>
         </table>
+    </div>
+</div>
+
+@if(isset($resetSnapshots) && $resetSnapshots->isNotEmpty())
+<div class="card" style="margin-top:18px; border-color:rgba(13, 71, 161, 0.25);">
+    <div class="card-header" style="margin-bottom:10px;">
+        <div>
+            <h2 class="card-title">Business Reset Backups (Full Soft-Reset Restore)</h2>
+            <div style="font-size:12.5px; color:var(--muted); margin-top:2px;">
+                Every soft-reset saves a complete backup snapshot on the server. Admins can restore an entire business back to its exact pre-reset state in 1 click.
+            </div>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Business &amp; Date</th>
+                    <th>Reset By / Source</th>
+                    <th>Archived Data Snapshot</th>
+                    <th>Status</th>
+                    <th style="text-align:right;">Recovery</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($resetSnapshots as $snap)
+                    @php
+                        $c = $snap->counts ?? [];
+                        $resetDt = ($snap->reset_at_ms ?? 0) > 0
+                            ? \Carbon\Carbon::createFromTimestampMs((int) $snap->reset_at_ms)->format('d M Y, h:i A')
+                            : '-';
+                        $restoredDt = ($snap->restored_at_ms ?? 0) > 0
+                            ? \Carbon\Carbon::createFromTimestampMs((int) $snap->restored_at_ms)->format('d M Y, h:i A')
+                            : '';
+                        $isRestored = strtoupper((string) $snap->status) === 'RESTORED';
+                    @endphp
+                    <tr>
+                        <td>
+                            <strong>{{ $snap->business_name }}</strong>
+                            <div style="font-size:12px; color:var(--muted);">{{ $resetDt }}</div>
+                            @if(!empty($snap->reason))
+                                <div style="font-size:12px; color:var(--muted);">Reason: {{ $snap->reason }}</div>
+                            @endif
+                        </td>
+                        <td style="font-size:12.5px;">
+                            <div><strong>{{ $snap->reset_by_name ?: 'Admin' }}</strong></div>
+                            <span class="badge {{ $snap->source === 'ANDROID_APP' ? 'badge-blue' : 'badge-gray' }}">
+                                {{ $snap->source === 'ANDROID_APP' ? 'Android App' : 'Admin Panel' }}
+                            </span>
+                        </td>
+                        <td style="font-size:12px; color:var(--muted);">
+                            <strong>{{ number_format((int) ($c['total'] ?? 0)) }} total records</strong>
+                            <div>
+                                {{ (int) ($c['products'] ?? 0) }} Products ·
+                                {{ (int) ($c['invoices'] ?? 0) }} Invoices ·
+                                {{ (int) ($c['customers'] ?? 0) }} Customers ·
+                                {{ (int) ($c['expenses'] ?? 0) }} Expenses
+                            </div>
+                            <div>
+                                {{ (int) ($c['vendors'] ?? 0) }} Vendors ·
+                                {{ (int) ($c['vendor_transactions'] ?? 0) }} Ledger ·
+                                {{ (int) ($c['stock_returns'] ?? 0) }} Returns
+                            </div>
+                        </td>
+                        <td>
+                            @if($isRestored)
+                                <span class="badge badge-green">Restored</span>
+                                @if($restoredDt !== '')
+                                    <div style="font-size:11px; color:var(--muted); margin-top:3px;">
+                                        By {{ $snap->restored_by_name ?: 'Admin' }} · {{ $restoredDt }}
+                                    </div>
+                                @endif
+                            @else
+                                <span class="badge badge-amber">Backup Ready</span>
+                            @endif
+                        </td>
+                        <td style="text-align:right; white-space:nowrap;">
+                            @if(!$isRestored)
+                                <form method="POST" action="{{ route('admin.businesses.snapshots.restore', $snap->id) }}" style="display:inline;"
+                                      data-confirm-title="Restore Full Business Backup"
+                                      data-confirm-item="{{ $snap->business_name }} ({{ number_format((int) ($c['total'] ?? 0)) }} records)"
+                                      data-confirm-message="All products, invoices, customers, expenses, vendors, ledger entries, and stock returns from this snapshot will be restored and synced back to mobile devices."
+                                      data-confirm-btn="Restore Full Business">
+                                    @csrf
+                                    <button type="submit" class="btn btn-sm btn-primary">♻️ Restore Full Business</button>
+                                </form>
+                            @else
+                                <span style="font-size:12px; color:var(--muted);">Recovered</span>
+                            @endif
+                        </td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    </div>
+</div>
+@endif
+
+{{-- Complete Caution Soft Reset Business Modal --}}
+<div class="modal-backdrop" id="resetBusinessModal">
+    <div class="modal" style="max-width:560px;">
+        <div class="card-header">
+            <h2 class="card-title" style="color:var(--danger);">⚠️ Soft Reset Entire Business</h2>
+            <button type="button" class="btn btn-sm" onclick="closeModal('resetBusinessModal')">✕</button>
+        </div>
+        <form id="resetBusinessForm" method="POST" action="">
+            @csrf
+            <div style="padding:12px 14px; border-radius:10px; background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.35); margin-bottom:14px;">
+                <div style="font-weight:700; color:var(--danger); margin-bottom:4px;">
+                    CAUTION: Resetting "<span id="resetBizNameDisplay"></span>"
+                </div>
+                <div style="font-size:12.5px; color:var(--text); line-height:1.5;">
+                    This will clear ALL operational entries (Inventory Products, POS Invoices, Customers, Expenses, Vendor Accounts, Vendor Ledger &amp; Stock Returns) so this business starts completely fresh like a newly created business.
+                </div>
+                <div style="font-size:12px; color:var(--muted); margin-top:6px;">
+                    <strong>Safe Soft-Reset Backup:</strong> All cleared data is preserved in a server backup snapshot so an Admin can restore the full business later if needed. Business name, theme, settings, and owner login remain untouched.
+                </div>
+            </div>
+
+            <div id="resetCountsSummary" style="display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:14px; font-size:12px;"></div>
+
+            <div class="field" style="margin-bottom:12px;">
+                <label>Reason for Reset (recorded in Activity Log)</label>
+                <input class="input" name="reason" id="reset_reason" placeholder="e.g. Clearing test data before going live / New fiscal year">
+            </div>
+
+            <div class="field" style="margin-bottom:12px;">
+                <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:12.5px; color:var(--text);">
+                    <input type="checkbox" name="acknowledge_caution" id="reset_ack" value="1" onchange="updateResetButtonState()" style="margin-top:3px;">
+                    <span>I understand that all operational entries for this business will be soft-cleared across the Admin Panel and synced mobile devices.</span>
+                </label>
+            </div>
+
+            <div class="field" style="margin-bottom:16px;">
+                <label style="font-weight:700; color:var(--danger);">Type <code style="padding:2px 6px; border-radius:4px; background:rgba(239,68,68,0.12);">DELETE</code> to unlock Soft Reset *</label>
+                <input class="input" name="confirm_text" id="reset_confirm_input" autocomplete="off"
+                       placeholder="Type DELETE here" oninput="updateResetButtonState()"
+                       style="font-weight:700; letter-spacing:1px;">
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; gap:10px;">
+                <button type="button" class="btn" onclick="closeModal('resetBusinessModal')">Cancel</button>
+                <button type="submit" id="resetSubmitBtn" class="btn btn-danger" disabled style="opacity:0.5; cursor:not-allowed;">
+                    Soft Reset Business
+                </button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -392,6 +551,39 @@ function openBusinessModal(biz = null) {
         applyPreset('GENERAL');
     }
     openModal('businessModal');
+}
+
+function openResetBusinessModal(bizId, bizName, counts) {
+    const form = document.getElementById('resetBusinessForm');
+    form.action = bizBaseUrl + '/' + bizId + '/reset';
+    form.reset();
+    document.getElementById('resetBizNameDisplay').textContent = bizName || 'Business';
+    const items = [
+        ['Products', counts.products || 0],
+        ['POS Invoices', counts.invoices || 0],
+        ['Customers', counts.customers || 0],
+        ['Expenses', counts.expenses || 0],
+        ['Vendors', counts.vendors || 0],
+        ['Ledger & Returns', (counts.vendor_transactions || 0) + (counts.stock_returns || 0)],
+    ];
+    document.getElementById('resetCountsSummary').innerHTML = items.map(([label, val]) =>
+        '<div style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--surface-2, rgba(148,163,184,0.08));">' +
+        '<div style="color:var(--muted); font-size:11px;">' + label + '</div>' +
+        '<div style="font-weight:700; font-size:15px;">' + Number(val).toLocaleString() + '</div>' +
+        '</div>'
+    ).join('');
+    updateResetButtonState();
+    openModal('resetBusinessModal');
+}
+
+function updateResetButtonState() {
+    const ack = document.getElementById('reset_ack').checked;
+    const typed = (document.getElementById('reset_confirm_input').value || '').trim().toUpperCase();
+    const btn = document.getElementById('resetSubmitBtn');
+    const ready = ack && typed === 'DELETE';
+    btn.disabled = !ready;
+    btn.style.opacity = ready ? '1' : '0.5';
+    btn.style.cursor = ready ? 'pointer' : 'not-allowed';
 }
 </script>
 @endpush

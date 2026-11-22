@@ -89,7 +89,7 @@ import com.example.util.Formatters
 import com.example.viewmodel.InventoryFilter
 import java.util.concurrent.TimeUnit
 
-private enum class InventorySubTab(val label: String) {
+enum class InventorySubTab(val label: String) {
     PRODUCTS("Products"),
     VENDORS("Vendors"),
     RETURNS("Returns")
@@ -118,9 +118,17 @@ fun InventoryScreen(
     onApproveStockReturn: (String, StockReturnSettlementMode, String, String, String?) -> Unit,
     onRejectStockReturn: (String, String) -> Unit,
     onSaveProofImage: suspend (String, Uri) -> String?,
+    requestedSubTab: InventorySubTab? = null,
+    onConsumeRequestedSubTab: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var activeSubTab by remember { mutableStateOf(InventorySubTab.PRODUCTS) }
+    var activeSubTab by remember { mutableStateOf(requestedSubTab ?: InventorySubTab.PRODUCTS) }
+    androidx.compose.runtime.LaunchedEffect(requestedSubTab) {
+        if (requestedSubTab != null) {
+            activeSubTab = requestedSubTab
+            onConsumeRequestedSubTab()
+        }
+    }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var editingProduct by remember { mutableStateOf<ProductEntity?>(null) }

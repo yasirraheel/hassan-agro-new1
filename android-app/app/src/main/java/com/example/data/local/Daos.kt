@@ -69,6 +69,20 @@ interface CustomerDao {
         performedByName: String = ""
     )
 
+    @Query(
+        "UPDATE customers SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = :syncStatus WHERE businessId = :businessId AND isDeleted = 0"
+    )
+    suspend fun softDeleteByBusiness(
+        businessId: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = "",
+        syncStatus: String = SyncStatus.PENDING.name
+    ): Int
+
     @Query("SELECT * FROM customers WHERE syncStatus = 'PENDING'")
     suspend fun getPendingSync(): List<CustomerEntity>
 
@@ -124,6 +138,20 @@ interface ProductDao {
         performedById: String = "",
         performedByName: String = ""
     )
+
+    @Query(
+        "UPDATE products SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = :syncStatus WHERE businessId = :businessId AND isDeleted = 0"
+    )
+    suspend fun softDeleteByBusiness(
+        businessId: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = "",
+        syncStatus: String = SyncStatus.PENDING.name
+    ): Int
 
     @Query("SELECT * FROM products WHERE syncStatus = 'PENDING'")
     suspend fun getPendingSync(): List<ProductEntity>
@@ -200,6 +228,20 @@ interface InvoiceDao {
         }
     }
 
+    @Query(
+        "UPDATE invoices SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = :syncStatus WHERE businessId = :businessId AND isDeleted = 0"
+    )
+    suspend fun softDeleteByBusiness(
+        businessId: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = "",
+        syncStatus: String = SyncStatus.PENDING.name
+    ): Int
+
     @Transaction
     @Query("SELECT * FROM invoices WHERE syncStatus = 'PENDING'")
     suspend fun getPendingSync(): List<InvoiceWithItems>
@@ -271,6 +313,20 @@ interface ExpenseDao {
         performedByName: String = ""
     )
 
+    @Query(
+        "UPDATE expenses SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = :syncStatus WHERE businessId = :businessId AND isDeleted = 0"
+    )
+    suspend fun softDeleteByBusiness(
+        businessId: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = "",
+        syncStatus: String = SyncStatus.PENDING.name
+    ): Int
+
     @Query("SELECT * FROM expenses WHERE syncStatus = 'PENDING'")
     suspend fun getPendingSync(): List<ExpenseEntity>
 
@@ -310,6 +366,20 @@ interface VendorDao {
         performedById: String = "",
         performedByName: String = ""
     )
+
+    @Query(
+        "UPDATE vendors SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = :syncStatus WHERE businessId = :businessId AND isDeleted = 0"
+    )
+    suspend fun softDeleteByBusiness(
+        businessId: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = "",
+        syncStatus: String = SyncStatus.PENDING.name
+    ): Int
 
     @Query("SELECT * FROM vendors WHERE syncStatus = 'PENDING'")
     suspend fun getPendingSync(): List<VendorEntity>
@@ -357,6 +427,20 @@ interface VendorTransactionDao {
         performedByName: String = ""
     )
 
+    @Query(
+        "UPDATE vendor_transactions SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = :syncStatus WHERE businessId = :businessId AND isDeleted = 0"
+    )
+    suspend fun softDeleteByBusiness(
+        businessId: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = "",
+        syncStatus: String = SyncStatus.PENDING.name
+    ): Int
+
     @Query("SELECT * FROM vendor_transactions WHERE syncStatus = 'PENDING'")
     suspend fun getPendingSync(): List<VendorTransactionEntity>
 
@@ -396,6 +480,20 @@ interface StockReturnDao {
         performedById: String = "",
         performedByName: String = ""
     )
+
+    @Query(
+        "UPDATE stock_returns SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = :syncStatus WHERE businessId = :businessId AND isDeleted = 0"
+    )
+    suspend fun softDeleteByBusiness(
+        businessId: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = "",
+        syncStatus: String = SyncStatus.PENDING.name
+    ): Int
 
     @Query("SELECT * FROM stock_returns WHERE syncStatus = 'PENDING'")
     suspend fun getPendingSync(): List<StockReturnEntity>

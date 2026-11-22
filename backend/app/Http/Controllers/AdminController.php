@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\AppClientAuthService;
 use App\Services\AuditLogService;
+use App\Services\BusinessResetService;
 use App\Services\ProfitLossService;
 use App\Services\RbacService;
 use App\Services\SmtpOtpService;
@@ -26,7 +27,8 @@ class AdminController extends Controller
         private readonly SmtpOtpService $smtpOtp,
         private readonly AppClientAuthService $appAuth,
         private readonly AuditLogService $audit,
-        private readonly VendorLedgerService $vendorLedger
+        private readonly VendorLedgerService $vendorLedger,
+        private readonly BusinessResetService $businessReset
     ) {
     }
 
@@ -251,11 +253,45 @@ class AdminController extends Controller
             ->groupBy('business_id')->get()->keyBy('business_id');
         $expenseSums = DB::table('expenses')->where('is_deleted', false)
             ->selectRaw('business_id, COALESCE(SUM(amount), 0) as total')->groupBy('business_id')->pluck('total', 'business_id');
+        $businessResetCounts = $this->businessReset->getActiveCountsByBusiness();
+        $resetSnapshots = $this->businessReset->listSnapshots();
 
         return view('admin.businesses', compact(
             'businesses', 'unverifiedBusinesses', 'selectedBizId', 'activeTheme', 'themes', 'presets',
-            'productCounts', 'invoiceCounts', 'expenseSums'
+            'productCounts', 'invoiceCounts', 'expenseSums', 'businessResetCounts', 'resetSnapshots'
         ));
+    }
+
+    public function resetBusiness(Request $request, string $id): RedirectResponse
+    {
+        $confirmText = strtoupper(trim((string) $request->input('confirm_text', '')));
+        if ($confirmText !== 'DELETE') {
+            return back()->with('error', 'Soft reset cancelled: you must type DELETE in the confirmation box.');
+        }
+
+        if (!$request->boolean('acknowledge_caution')) {
+            return back()->with('error', 'Please check the caution acknowledgement box before resetting.');
+        }
+
+        $reason = trim((string) $request->input('reason', ''));
+        $actor = $this->audit->actorFromAdminSession($request);
+        $result = $this->businessReset->softResetBusiness($id, $reason, $actor, 'ADMIN_PANEL');
+
+        if (!$result['ok']) {
+            return back()->with('error', $result['message']);
+        }
+        return back()->with('success', $result['message']);
+    }
+
+    public function restoreBusinessSnapshot(Request $request, string $snapshotId): RedirectResponse
+    {
+        $actor = $this->audit->actorFromAdminSession($request);
+        $result = $this->businessReset->restoreBusinessSnapshot($snapshotId, $actor);
+
+        if (!$result['ok']) {
+            return back()->with('error', $result['message']);
+        }
+        return back()->with('success', $result['message']);
     }
 
     private function parseCommaList(?string $csv, array $fallback): string

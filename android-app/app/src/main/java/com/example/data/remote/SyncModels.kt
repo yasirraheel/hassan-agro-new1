@@ -157,6 +157,21 @@ data class TeamActionResponse(
     val message: String? = null
 )
 
+@JsonClass(generateAdapter = true)
+data class BusinessResetRequest(
+    val confirmText: String,
+    val reason: String = ""
+)
+
+@JsonClass(generateAdapter = true)
+data class BusinessResetResponse(
+    val ok: Boolean = false,
+    val snapshotId: String? = null,
+    val totalCleared: Int = 0,
+    val serverTime: Long? = null,
+    val message: String? = null
+)
+
 // ---------- Core Sync DTOs ----------
 
 @JsonClass(generateAdapter = true)

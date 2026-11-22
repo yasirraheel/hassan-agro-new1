@@ -108,6 +108,7 @@ fun DashboardScreen(
     onQuickAddExpense: () -> Unit,
     onQuickSync: () -> Unit,
     onOpenInventoryWithFilter: (InventoryFilter) -> Unit,
+    onOpenVendors: () -> Unit = {},
     onOpenVendorReturns: () -> Unit = {},
     onOpenInvoice: (InvoiceWithItems) -> Unit,
     modifier: Modifier = Modifier
@@ -412,7 +413,7 @@ fun DashboardScreen(
                 }
             }
 
-            // Owner Visibility Card: Vendor Balances & Pending Supplier Stock Returns
+            // Always-Visible Owner Card: Vendor Accounts, Live Balances & Pending Stock Returns
             val pendingReturns = stockReturns.filter { it.status.equals(StockReturnStatus.PENDING.name, ignoreCase = true) }
             val pendingReturnTotal = pendingReturns.sumOf { it.netRefundAmount }
             val pendingReturnUnits = pendingReturns.sumOf { it.quantity }
@@ -425,45 +426,68 @@ fun DashboardScreen(
                 .filter { it < 0.0 }
                 .sumOf { kotlin.math.abs(it) }
 
-            if (pendingReturns.isNotEmpty() || vendorAdvanceTotal > 0.01 || vendorPayableTotal > 0.01) {
-                item {
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (pendingReturns.isNotEmpty()) semantic.warningFg.copy(alpha = 0.45f)
-                            else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onOpenVendorReturns)
-                            .testTag("dashboard_vendor_returns_card")
+            item {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (pendingReturns.isNotEmpty()) semantic.warningFg.copy(alpha = 0.45f)
+                        else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenVendors)
+                        .testTag("dashboard_vendor_returns_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Text(
+                                text = "Vendors & Stock Returns",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Manage Vendors >",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable(onClick = onOpenVendors)
+                                    .testTag("dashboard_open_vendors_tile")
                             ) {
-                                Text(
-                                    text = "Vendors & Stock Returns",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Open >",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
+                                PnlDetailCell(
+                                    label = if (vendorAdvanceTotal >= vendorPayableTotal) "Vendor Advance" else "Vendor Payable",
+                                    value = Formatters.formatCompactPkr(
+                                        if (vendorAdvanceTotal >= vendorPayableTotal) vendorAdvanceTotal else vendorPayableTotal,
+                                        currency
+                                    ),
+                                    subtext = if (vendors.isEmpty()) "Tap to add vendor" else "${vendors.size} vendor ${if (vendors.size == 1) "account" else "accounts"}",
+                                    accent = if (vendorAdvanceTotal >= vendorPayableTotal) semantic.positiveFg else semantic.negativeFg,
+                                    bg = if (vendorAdvanceTotal >= vendorPayableTotal) semantic.positiveBg else semantic.negativeBg,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable(onClick = onOpenVendorReturns)
+                                    .testTag("dashboard_open_returns_tile")
                             ) {
                                 PnlDetailCell(
                                     label = "Pending Returns",
@@ -471,18 +495,7 @@ fun DashboardScreen(
                                     subtext = if (pendingReturns.isNotEmpty()) "$pendingReturnUnits units awaiting approval" else "No pending returns",
                                     accent = semantic.warningFg,
                                     bg = semantic.warningBg,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                PnlDetailCell(
-                                    label = if (vendorAdvanceTotal >= vendorPayableTotal) "Vendor Advance" else "Vendor Payable",
-                                    value = Formatters.formatCompactPkr(
-                                        if (vendorAdvanceTotal >= vendorPayableTotal) vendorAdvanceTotal else vendorPayableTotal,
-                                        currency
-                                    ),
-                                    subtext = "${vendors.size} vendor ${if (vendors.size == 1) "account" else "accounts"}",
-                                    accent = if (vendorAdvanceTotal >= vendorPayableTotal) semantic.positiveFg else semantic.negativeFg,
-                                    bg = if (vendorAdvanceTotal >= vendorPayableTotal) semantic.positiveBg else semantic.negativeBg,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }

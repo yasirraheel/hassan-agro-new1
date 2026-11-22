@@ -269,12 +269,17 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     var settingsInitialTab by remember { mutableStateOf(SettingsTabKey.BUSINESSES) }
+    var requestedInventorySubTab by remember { mutableStateOf<com.example.ui.screens.InventorySubTab?>(null) }
     var showBusinessSwitcher by remember { mutableStateOf(false) }
     var showQuickAddBusiness by remember { mutableStateOf(false) }
     var activeScanTarget by remember { mutableStateOf(ScanTarget.NONE) }
     var pendingNewProductBarcode by remember { mutableStateOf<String?>(null) }
     var pendingRestockProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var autoOpenAddExpense by remember { mutableStateOf(false) }
+
+    val pendingReturnCount = remember(stockReturns) {
+        stockReturns.count { it.status.equals(com.example.data.local.StockReturnStatus.PENDING.name, ignoreCase = true) }
+    }
 
     BackHandler(enabled = drawerState.isOpen) {
         scope.launch { drawerState.close() }
@@ -305,6 +310,15 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
         navController.navigate(NavRoutes.SETTINGS) {
             launchSingleTop = true
         }
+    }
+
+    fun openInventorySubTab(tab: com.example.ui.screens.InventorySubTab) {
+        if (!canInventory) {
+            viewModel.emitMessage("Your role (${authSession.roleName}) does not have access to Inventory & Vendors")
+            return
+        }
+        requestedInventorySubTab = tab
+        navigateTopLevel(NavRoutes.INVENTORY)
     }
 
     val drawerDestinations = allowedDestinations.map { dest ->
@@ -346,10 +360,19 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                 canManageBusinesses = canManageBusinesses,
                 canManageTeam = canManageTeam,
                 canManageSettings = canManageSettings,
+                pendingReturnCount = pendingReturnCount,
                 onAppearanceModeChange = viewModel::setAppearanceMode,
                 onNavigateRoute = { route ->
                     scope.launch { drawerState.close() }
                     navigateTopLevel(route)
+                },
+                onOpenVendors = {
+                    scope.launch { drawerState.close() }
+                    openInventorySubTab(com.example.ui.screens.InventorySubTab.VENDORS)
+                },
+                onOpenStockReturns = {
+                    scope.launch { drawerState.close() }
+                    openInventorySubTab(com.example.ui.screens.InventorySubTab.RETURNS)
                 },
                 onOpenSettings = { tab ->
                     scope.launch { drawerState.close() }
@@ -568,13 +591,14 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                 onOpenInventoryWithFilter = { filter ->
                                     if (canInventory) {
                                         viewModel.setInventoryFilter(filter)
-                                        navigateTopLevel(NavRoutes.INVENTORY)
+                                        openInventorySubTab(com.example.ui.screens.InventorySubTab.PRODUCTS)
                                     }
                                 },
+                                onOpenVendors = {
+                                    openInventorySubTab(com.example.ui.screens.InventorySubTab.VENDORS)
+                                },
                                 onOpenVendorReturns = {
-                                    if (canInventory) {
-                                        navigateTopLevel(NavRoutes.INVENTORY)
-                                    }
+                                    openInventorySubTab(com.example.ui.screens.InventorySubTab.RETURNS)
                                 },
                                 onOpenInvoice = { entry ->
                                     viewModel.openExistingInvoicePdf(entry)
@@ -608,7 +632,9 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                 onSubmitStockReturn = viewModel::submitStockReturn,
                                 onApproveStockReturn = viewModel::approveStockReturn,
                                 onRejectStockReturn = viewModel::rejectStockReturn,
-                                onSaveProofImage = { prefix, uri -> viewModel.saveProofImage(prefix, uri) }
+                                onSaveProofImage = { prefix, uri -> viewModel.saveProofImage(prefix, uri) },
+                                requestedSubTab = requestedInventorySubTab,
+                                onConsumeRequestedSubTab = { requestedInventorySubTab = null }
                             )
                         }
 
@@ -692,6 +718,15 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                 authSession = authSession,
                                 businesses = businesses,
                                 activeBusiness = activeBusiness,
+                                activeBusinessResetCounts = com.example.ui.screens.BusinessResetSummaryCounts(
+                                    products = products.size,
+                                    invoices = invoices.size,
+                                    customers = customers.size,
+                                    expenses = expenses.size,
+                                    vendors = vendors.size,
+                                    vendorTransactions = vendorTransactions.size,
+                                    stockReturns = stockReturns.size
+                                ),
                                 autoIncludeTax = autoIncludeTax,
                                 appearanceMode = appearanceMode,
                                 serverConfig = serverConfig,
@@ -706,6 +741,7 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                 onSaveBusiness = viewModel::saveBusiness,
                                 onUpdateTaxSettings = viewModel::updateBusinessTaxSettings,
                                 onDeleteBusiness = viewModel::deleteBusiness,
+                                onResetBusiness = viewModel::resetBusinessSoft,
                                 onUpdateBusinessLogo = viewModel::updateBusinessLogo,
                                 onToggleAutoSync = viewModel::setAutoSyncEnabled,
                                 onSyncNow = { viewModel.syncNow(silent = false) },

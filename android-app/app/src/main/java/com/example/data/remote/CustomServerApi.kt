@@ -67,6 +67,12 @@ interface CustomServerApi {
 
     @GET("api/v1/sync/pull")
     suspend fun pullSync(@Query("since") since: Long): SyncPullResponse
+
+    @POST("api/v1/sync/businesses/{id}/reset")
+    suspend fun resetBusiness(
+        @Path("id") id: String,
+        @Body request: BusinessResetRequest
+    ): retrofit2.Response<BusinessResetResponse>
 }
 
 object CustomServerClientFactory {

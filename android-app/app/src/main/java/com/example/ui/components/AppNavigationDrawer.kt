@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.AssignmentReturn
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BrightnessAuto
@@ -87,8 +88,11 @@ fun AppNavigationDrawerSheet(
     canManageBusinesses: Boolean,
     canManageTeam: Boolean,
     canManageSettings: Boolean,
+    pendingReturnCount: Int = 0,
     onAppearanceModeChange: (ThemeAppearanceMode) -> Unit,
     onNavigateRoute: (String) -> Unit,
+    onOpenVendors: () -> Unit = {},
+    onOpenStockReturns: () -> Unit = {},
     onOpenSettings: (SettingsTabKey) -> Unit,
     onOpenBusinessSwitcher: () -> Unit,
     onScanStockBarcode: () -> Unit,
@@ -249,6 +253,69 @@ fun AppNavigationDrawerSheet(
                         modifier = Modifier
                             .padding(itemPadding)
                             .testTag("drawer_nav_${dest.route}")
+                    )
+                }
+
+                if (canInventory) {
+                    NavigationDrawerItem(
+                        label = {
+                            Text(
+                                text = "Vendors & Accounts",
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        selected = false,
+                        onClick = onOpenVendors,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.Storefront,
+                                contentDescription = "Vendors & Accounts"
+                            )
+                        },
+                        colors = itemColors,
+                        modifier = Modifier
+                            .padding(itemPadding)
+                            .testTag("drawer_nav_vendors")
+                    )
+                    NavigationDrawerItem(
+                        label = {
+                            Text(
+                                text = "Stock Returns",
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        badge = if (pendingReturnCount > 0) {
+                            {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer
+                                ) {
+                                    Text(
+                                        text = "$pendingReturnCount",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        } else null,
+                        selected = false,
+                        onClick = onOpenStockReturns,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.AssignmentReturn,
+                                contentDescription = "Stock Returns"
+                            )
+                        },
+                        colors = itemColors,
+                        modifier = Modifier
+                            .padding(itemPadding)
+                            .testTag("drawer_nav_stock_returns")
                     )
                 }
 

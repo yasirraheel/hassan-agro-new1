@@ -31,5 +31,6 @@ Route::prefix('v1')->group(function () {
         // Bidirectional Sync Endpoints
         Route::post('/sync/push', [SyncController::class, 'push']);
         Route::get('/sync/pull', [SyncController::class, 'pull']);
+        Route::post('/sync/businesses/{id}/reset', [SyncController::class, 'resetBusiness']);
     });
 });

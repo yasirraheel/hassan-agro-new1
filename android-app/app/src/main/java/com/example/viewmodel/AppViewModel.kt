@@ -765,6 +765,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun resetBusinessSoft(
+        businessId: String,
+        confirmText: String,
+        reason: String,
+        onDone: (Boolean, String) -> Unit
+    ) {
+        if (!authSession.value.hasPermission(com.example.data.local.AppPermission.MANAGE_BUSINESSES)) {
+            val msg = "Only a Business Owner or Admin can reset this business."
+            emitMessage(msg)
+            onDone(false, msg)
+            return
+        }
+        viewModelScope.launch {
+            val res = repository.softResetBusiness(businessId, confirmText, reason)
+            res.onSuccess { msg ->
+                if (activeBusiness.value.id == businessId) {
+                    _billingDraft.value = BillingDraftState()
+                    _heldCarts.value = emptyList()
+                }
+                emitMessage(msg)
+                onDone(true, msg)
+            }.onFailure { err ->
+                val msg = err.message ?: "Could not reset business."
+                emitMessage(msg)
+                onDone(false, msg)
+            }
+        }
+    }
+
     fun updateBusinessLogo(businessId: String, uri: Uri) {
         viewModelScope.launch {
             val savedPath = repository.saveBusinessLogoFromUri(businessId, uri)

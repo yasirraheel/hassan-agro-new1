@@ -20,6 +20,8 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/businesses', [AdminController::class, 'storeBusiness'])->name('businesses.store');
         Route::put('/businesses/{id}', [AdminController::class, 'updateBusiness'])->name('businesses.update');
         Route::post('/businesses/{id}/verify-email', [AdminController::class, 'verifyBusinessEmail'])->name('businesses.verify');
+        Route::post('/businesses/{id}/reset', [AdminController::class, 'resetBusiness'])->name('businesses.reset');
+        Route::post('/businesses/snapshots/{snapshotId}/restore', [AdminController::class, 'restoreBusinessSnapshot'])->name('businesses.snapshots.restore');
         Route::delete('/businesses/{id}', [AdminController::class, 'deleteBusiness'])->name('businesses.delete');
 
         // Inventory / Products

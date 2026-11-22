@@ -8,8 +8,8 @@
         return match (strtoupper($action)) {
             'CREATE', 'REGISTER', 'APPROVE' => 'badge-green',
             'UPDATE', 'STOCK_ADJUST' => 'badge-blue',
-            'DELETE', 'REVOKE', 'REJECT' => 'badge-red',
-            'RESTORE', 'VERIFY' => 'badge-primary',
+            'DELETE', 'REVOKE', 'REJECT', 'BUSINESS_RESET' => 'badge-red',
+            'RESTORE', 'VERIFY', 'BUSINESS_RESTORE' => 'badge-primary',
             'RETURN', 'TOGGLE' => 'badge-amber',
             'PAYMENT' => 'badge-green',
             default => 'badge-gray',
@@ -96,7 +96,7 @@
             <div style="width:155px;">
                 <select name="action" class="input">
                     <option value="ALL" {{ $actionFilter === 'ALL' ? 'selected' : '' }}>All Actions</option>
-                    @foreach(['CREATE', 'UPDATE', 'DELETE', 'RESTORE', 'PAYMENT', 'RETURN', 'APPROVE', 'REJECT', 'STOCK_ADJUST', 'VERIFY', 'TOGGLE', 'LOGIN', 'REGISTER', 'REVOKE'] as $act)
+                    @foreach(['CREATE', 'UPDATE', 'DELETE', 'RESTORE', 'BUSINESS_RESET', 'BUSINESS_RESTORE', 'PAYMENT', 'RETURN', 'APPROVE', 'REJECT', 'STOCK_ADJUST', 'VERIFY', 'TOGGLE', 'LOGIN', 'REGISTER', 'REVOKE'] as $act)
                         <option value="{{ $act }}" {{ $actionFilter === $act ? 'selected' : '' }}>{{ $act }}</option>
                     @endforeach
                 </select>

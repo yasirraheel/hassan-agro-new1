@@ -52,9 +52,12 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -116,12 +119,26 @@ enum class SettingsTabKey(val label: String) {
     SYNC("Sync")
 }
 
+data class BusinessResetSummaryCounts(
+    val products: Int = 0,
+    val invoices: Int = 0,
+    val customers: Int = 0,
+    val expenses: Int = 0,
+    val vendors: Int = 0,
+    val vendorTransactions: Int = 0,
+    val stockReturns: Int = 0
+) {
+    val total: Int
+        get() = products + invoices + customers + expenses + vendors + vendorTransactions + stockReturns
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     authSession: AuthSession,
     businesses: List<BusinessEntity>,
     activeBusiness: BusinessEntity,
+    activeBusinessResetCounts: BusinessResetSummaryCounts = BusinessResetSummaryCounts(),
     autoIncludeTax: Boolean,
     appearanceMode: ThemeAppearanceMode,
     serverConfig: ServerSyncConfig,
@@ -136,6 +153,7 @@ fun SettingsScreen(
     onSaveBusiness: (BusinessEntity, Boolean) -> Unit,
     onUpdateTaxSettings: (Double, Boolean, List<TaxPreset>) -> Unit,
     onDeleteBusiness: (String) -> Unit,
+    onResetBusiness: (String, String, String, (Boolean, String) -> Unit) -> Unit = { _, _, _, cb -> cb(false, "Unavailable") },
     onUpdateBusinessLogo: (String, Uri) -> Unit,
     onToggleAutoSync: (Boolean) -> Unit,
     onSyncNow: () -> Unit,
@@ -170,6 +188,7 @@ fun SettingsScreen(
     var editingBusiness by remember { mutableStateOf<BusinessEntity?>(null) }
     var showAddBusinessSheet by remember { mutableStateOf(false) }
     var deleteTargetBusiness by remember { mutableStateOf<BusinessEntity?>(null) }
+    var resetTargetBusiness by remember { mutableStateOf<BusinessEntity?>(null) }
 
     val logoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -623,6 +642,66 @@ fun SettingsScreen(
                             }
                         }
                     }
+
+                    // Danger Zone: Full Business Soft Reset (for Business Owners / Admins only)
+                    if (canManageBusinesses) {
+                        item {
+                            Surface(
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_business_reset_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Warning,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                        Text(
+                                            text = "Reset Business Data (Soft Reset)",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                    Text(
+                                        text = "Start '${activeBusiness.name}' fresh like a newly created business by clearing all its products, invoices, customers, expenses, vendors, ledger entries, and returns. A full backup snapshot is saved on the server so an Admin can restore the business anytime.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    OutlinedButton(
+                                        onClick = { resetTargetBusiness = activeBusiness },
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.error
+                                        ),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("open_reset_business_dialog_button")
+                                    ) {
+                                        Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "Soft Reset '${activeBusiness.name}'",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             } else if (selectedTab == SettingsTabKey.TEAM && canManageTeam) {
                 TeamManagementSection(
@@ -672,6 +751,211 @@ fun SettingsScreen(
             onConfirm = { onDeleteBusiness(target.id) },
             onDismiss = { deleteTargetBusiness = null }
         )
+    }
+
+    resetTargetBusiness?.let { target ->
+        BusinessSoftResetCautionDialog(
+            business = target,
+            counts = if (target.id == activeBusiness.id) activeBusinessResetCounts else BusinessResetSummaryCounts(),
+            onConfirmReset = { confirmText, reason, onFinished ->
+                onResetBusiness(target.id, confirmText, reason) { ok, _ ->
+                    onFinished()
+                    if (ok) {
+                        resetTargetBusiness = null
+                    }
+                }
+            },
+            onDismiss = { resetTargetBusiness = null }
+        )
+    }
+}
+
+@Composable
+private fun BusinessSoftResetCautionDialog(
+    business: BusinessEntity,
+    counts: BusinessResetSummaryCounts,
+    onConfirmReset: (confirmText: String, reason: String, onFinished: () -> Unit) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var acknowledged by remember { mutableStateOf(false) }
+    var confirmInput by remember { mutableStateOf("") }
+    var reason by remember { mutableStateOf("") }
+    var isResetting by remember { mutableStateOf(false) }
+    val canConfirm = acknowledged && confirmInput.trim().equals("DELETE", ignoreCase = true) && !isResetting
+
+    FormScreenDialog(
+        title = "Soft Reset Business",
+        onDismiss = { if (!isResetting) onDismiss() },
+        bottomBar = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    enabled = !isResetting,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                ) {
+                    Text("Cancel")
+                }
+                Button(
+                    onClick = {
+                        isResetting = true
+                        onConfirmReset(confirmInput.trim(), reason.trim()) {
+                            isResetting = false
+                        }
+                    },
+                    enabled = canConfirm,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .height(48.dp)
+                        .testTag("reset_business_confirm_button")
+                ) {
+                    if (isResetting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onError
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Resetting...")
+                    } else {
+                        Text("Soft Reset Now")
+                    }
+                }
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                        Text(
+                            text = "CAUTION: Resetting ${business.name}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Text(
+                        text = "This will clear ALL operational entries so '${business.name}' starts clean like a newly created business. Business name, theme, settings, and owner login remain untouched.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    Text(
+                        text = "Safe Soft-Reset Backup: A complete restore snapshot is saved on the server so an Admin can recover the entire business later if needed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+            }
+
+            // Live Counts Summary
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Entries to be Soft-Cleared (${counts.total} total)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Products: ${counts.products}", style = MaterialTheme.typography.bodySmall)
+                        Text("Invoices: ${counts.invoices}", style = MaterialTheme.typography.bodySmall)
+                        Text("Customers: ${counts.customers}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Expenses: ${counts.expenses}", style = MaterialTheme.typography.bodySmall)
+                        Text("Vendors: ${counts.vendors}", style = MaterialTheme.typography.bodySmall)
+                        Text("Ledger/Returns: ${counts.vendorTransactions + counts.stockReturns}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = reason,
+                onValueChange = { reason = it },
+                label = { Text("Reason for Reset (Optional)") },
+                placeholder = { Text("e.g. Clearing test data / New fiscal year") },
+                singleLine = true,
+                enabled = !isResetting,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("reset_business_reason_input")
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !isResetting) { acknowledged = !acknowledged }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = acknowledged,
+                    onCheckedChange = { if (!isResetting) acknowledged = it },
+                    modifier = Modifier.testTag("reset_business_ack_checkbox")
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "I understand all operational entries for '${business.name}' will be soft-cleared.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            OutlinedTextField(
+                value = confirmInput,
+                onValueChange = { confirmInput = it },
+                label = { Text("Type DELETE to confirm *") },
+                placeholder = { Text("DELETE") },
+                singleLine = true,
+                enabled = !isResetting,
+                isError = confirmInput.isNotBlank() && !confirmInput.trim().equals("DELETE", ignoreCase = true),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("reset_business_confirm_input")
+            )
+        }
     }
 }
 
