@@ -215,6 +215,9 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
     val invoices by viewModel.invoices.collectAsStateWithLifecycle()
     val customers by viewModel.customers.collectAsStateWithLifecycle()
     val expenses by viewModel.expenses.collectAsStateWithLifecycle()
+    val vendors by viewModel.vendors.collectAsStateWithLifecycle()
+    val vendorTransactions by viewModel.vendorTransactions.collectAsStateWithLifecycle()
+    val stockReturns by viewModel.stockReturns.collectAsStateWithLifecycle()
     val allProducts by viewModel.allProducts.collectAsStateWithLifecycle()
     val allInvoices by viewModel.allInvoices.collectAsStateWithLifecycle()
     val allExpenses by viewModel.allExpenses.collectAsStateWithLifecycle()
@@ -543,6 +546,9 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                 products = products,
                                 invoices = invoices,
                                 expenses = expenses,
+                                vendors = vendors,
+                                vendorTransactions = vendorTransactions,
+                                stockReturns = stockReturns,
                                 selectedPeriod = dashboardPeriod,
                                 onPeriodChange = viewModel::setDashboardPeriod,
                                 onQuickNewBill = { navigateTopLevel(NavRoutes.BILLING) },
@@ -565,6 +571,11 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                         navigateTopLevel(NavRoutes.INVENTORY)
                                     }
                                 },
+                                onOpenVendorReturns = {
+                                    if (canInventory) {
+                                        navigateTopLevel(NavRoutes.INVENTORY)
+                                    }
+                                },
                                 onOpenInvoice = { entry ->
                                     viewModel.openExistingInvoicePdf(entry)
                                     if (canBillingTab) navigateTopLevel(NavRoutes.BILLING)
@@ -576,6 +587,9 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                             InventoryScreen(
                                 activeBusiness = activeBusiness,
                                 products = products,
+                                vendors = vendors,
+                                vendorTransactions = vendorTransactions,
+                                stockReturns = stockReturns,
                                 activeFilter = inventoryFilter,
                                 onFilterChange = viewModel::setInventoryFilter,
                                 onRequestScan = { activeScanTarget = ScanTarget.STOCK_IN },
@@ -587,7 +601,14 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                 },
                                 onSaveProduct = viewModel::saveProduct,
                                 onRestockProduct = viewModel::restockProduct,
-                                onDeleteProduct = viewModel::deleteProduct
+                                onDeleteProduct = viewModel::deleteProduct,
+                                onSaveVendor = viewModel::saveVendor,
+                                onDeleteVendor = viewModel::deleteVendor,
+                                onRecordVendorPayment = viewModel::recordVendorPayment,
+                                onSubmitStockReturn = viewModel::submitStockReturn,
+                                onApproveStockReturn = viewModel::approveStockReturn,
+                                onRejectStockReturn = viewModel::rejectStockReturn,
+                                onSaveProofImage = { prefix, uri -> viewModel.saveProofImage(prefix, uri) }
                             )
                         }
 

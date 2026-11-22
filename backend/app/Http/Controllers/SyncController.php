@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\AuditLogService;
 use App\Services\RbacService;
+use App\Services\VendorLedgerService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -13,7 +14,8 @@ class SyncController extends Controller
 {
     public function __construct(
         private readonly RbacService $rbac,
-        private readonly AuditLogService $audit
+        private readonly AuditLogService $audit,
+        private readonly VendorLedgerService $vendorLedger
     ) {
     }
 
@@ -59,9 +61,11 @@ class SyncController extends Controller
         $hasInvoiceCustomerCol = Schema::hasColumn('invoices', 'customer_id');
 
         $this->audit->ensureTablesExist();
+        $this->vendorLedger->ensureTablesExist();
+        $hasProductVendorCols = Schema::hasColumn('products', 'vendor_id');
 
         DB::transaction(function () use (
-            $request, $serverTime, $user, $actor, $hasTaxPresetsCol, $hasPricingRulesCol, $hasCustomersTable, $hasInvoiceCustomerCol
+            $request, $serverTime, $user, $actor, $hasTaxPresetsCol, $hasPricingRulesCol, $hasCustomersTable, $hasInvoiceCustomerCol, $hasProductVendorCols
         ) {
             foreach ($request->input('businesses', []) as $b) {
                 $bizId = (string) ($b['id'] ?? '');
@@ -226,6 +230,10 @@ class SyncController extends Controller
                     'server_modified_at_ms' => $serverTime,
                     'is_deleted' => (bool) ($p['isDeleted'] ?? false),
                 ];
+                if ($hasProductVendorCols) {
+                    $prodPayload['vendor_id'] = (string) ($p['vendorId'] ?? '');
+                    $prodPayload['vendor_name'] = (string) ($p['vendorName'] ?? '');
+                }
 
                 DB::table('products')->updateOrInsert(['id' => $prodId], $prodPayload);
 
@@ -479,6 +487,217 @@ class SyncController extends Controller
                     }
                 }
             }
+
+            foreach ($request->input('vendors', []) as $v) {
+                $bizId = (string) ($v['businessId'] ?? '');
+                if (!$this->rbac->canAccessBusiness($user, $bizId)) {
+                    continue;
+                }
+                $vendId = (string) $v['id'];
+                $existing = DB::table('vendors')->where('id', $vendId)->first();
+                $incomingUpdated = (int) ($v['updatedAt'] ?? $serverTime);
+                if ($existing && (int) $existing->updated_at_ms > $incomingUpdated) {
+                    continue;
+                }
+                $perfId = (string) (($v['performedById'] ?? '') ?: ($user['id'] ?? ''));
+                $perfName = (string) (($v['performedByName'] ?? '') ?: ($user['name'] ?? ''));
+
+                $vendPayload = [
+                    'business_id' => $bizId,
+                    'name' => (string) ($v['name'] ?? ''),
+                    'company_name' => (string) ($v['companyName'] ?? ''),
+                    'phone' => (string) ($v['phone'] ?? ''),
+                    'email' => (string) ($v['email'] ?? ''),
+                    'address' => (string) ($v['address'] ?? ''),
+                    'opening_balance' => (float) ($v['openingBalance'] ?? 0),
+                    'notes' => (string) ($v['notes'] ?? ''),
+                    'performed_by_id' => $perfId,
+                    'performed_by_name' => $perfName,
+                    'created_at_ms' => (int) ($v['createdAt'] ?? $serverTime),
+                    'updated_at_ms' => $incomingUpdated,
+                    'server_modified_at_ms' => $serverTime,
+                    'is_deleted' => (bool) ($v['isDeleted'] ?? false),
+                ];
+
+                DB::table('vendors')->updateOrInsert(['id' => $vendId], $vendPayload);
+
+                $vendLabel = $vendPayload['name'] ?: ($existing->name ?? $vendId);
+                $incomingDeleted = (bool) $vendPayload['is_deleted'];
+                if (!$existing) {
+                    $this->audit->record(
+                        $actor,
+                        $incomingDeleted ? 'DELETE' : 'CREATE',
+                        'vendor',
+                        $vendId,
+                        $vendLabel,
+                        $bizId,
+                        null,
+                        null,
+                        $vendPayload,
+                        "Created vendor '{$vendLabel}' (Opening Balance: " . number_format($vendPayload['opening_balance'], 0) . ')'
+                    );
+                } elseif (!(bool) $existing->is_deleted && $incomingDeleted) {
+                    $this->audit->record($actor, 'DELETE', 'vendor', $vendId, $vendLabel, $bizId, null, $existing, $vendPayload);
+                } elseif ((bool) $existing->is_deleted && !$incomingDeleted) {
+                    $this->audit->record($actor, 'RESTORE', 'vendor', $vendId, $vendLabel, $bizId, null, $existing, $vendPayload);
+                } else {
+                    $changes = $this->audit->diffSnapshots($existing, $vendPayload);
+                    if (!empty($changes)) {
+                        $this->audit->record($actor, 'UPDATE', 'vendor', $vendId, $vendLabel, $bizId, null, $existing, $vendPayload, null, $changes);
+                    }
+                }
+            }
+
+            foreach ($request->input('vendorTransactions', []) as $vt) {
+                $bizId = (string) ($vt['businessId'] ?? '');
+                if (!$this->rbac->canAccessBusiness($user, $bizId)) {
+                    continue;
+                }
+                $txId = (string) $vt['id'];
+                $existing = DB::table('vendor_transactions')->where('id', $txId)->first();
+                $incomingUpdated = (int) ($vt['updatedAt'] ?? $serverTime);
+                if ($existing && (int) $existing->updated_at_ms > $incomingUpdated) {
+                    continue;
+                }
+                $perfId = (string) (($vt['performedById'] ?? '') ?: ($user['id'] ?? ''));
+                $perfName = (string) (($vt['performedByName'] ?? '') ?: ($user['name'] ?? ''));
+
+                $txPayload = [
+                    'business_id' => $bizId,
+                    'vendor_id' => (string) ($vt['vendorId'] ?? ''),
+                    'vendor_name' => (string) ($vt['vendorName'] ?? ''),
+                    'type' => strtoupper((string) ($vt['type'] ?? 'VENDOR_PAYMENT')),
+                    'amount' => (float) ($vt['amount'] ?? 0),
+                    'signed_amount' => (float) ($vt['signedAmount'] ?? 0),
+                    'payment_method' => (string) ($vt['paymentMethod'] ?? 'Cash'),
+                    'reference_id' => (string) ($vt['referenceId'] ?? ''),
+                    'reference_label' => (string) ($vt['referenceLabel'] ?? ''),
+                    'notes' => (string) ($vt['notes'] ?? ''),
+                    'performed_by_id' => $perfId,
+                    'performed_by_name' => $perfName,
+                    'transaction_date_millis' => (int) ($vt['transactionDateMillis'] ?? $serverTime),
+                    'updated_at_ms' => $incomingUpdated,
+                    'server_modified_at_ms' => $serverTime,
+                    'is_deleted' => (bool) ($vt['isDeleted'] ?? false),
+                ];
+
+                DB::table('vendor_transactions')->updateOrInsert(['id' => $txId], $txPayload);
+
+                $txLabel = $txPayload['reference_label'] ?: ($txPayload['vendor_name'] . ' ' . $txPayload['type']);
+                $incomingDeleted = (bool) $txPayload['is_deleted'];
+                if (!$existing) {
+                    $signPrefix = $txPayload['signed_amount'] > 0 ? '+' : ($txPayload['signed_amount'] < 0 ? '-' : '');
+                    $this->audit->record(
+                        $actor,
+                        $incomingDeleted ? 'DELETE' : 'CREATE',
+                        'vendor_transaction',
+                        $txId,
+                        $txLabel,
+                        $bizId,
+                        null,
+                        null,
+                        $txPayload,
+                        "Vendor Ledger [{$txPayload['vendor_name']}]: {$txPayload['type']} {$signPrefix}" . number_format($txPayload['amount'], 0) . " ({$txPayload['payment_method']})"
+                    );
+                } elseif (!(bool) $existing->is_deleted && $incomingDeleted) {
+                    $this->audit->record($actor, 'DELETE', 'vendor_transaction', $txId, $txLabel, $bizId, null, $existing, $txPayload);
+                } elseif ((bool) $existing->is_deleted && !$incomingDeleted) {
+                    $this->audit->record($actor, 'RESTORE', 'vendor_transaction', $txId, $txLabel, $bizId, null, $existing, $txPayload);
+                } else {
+                    $changes = $this->audit->diffSnapshots($existing, $txPayload);
+                    if (!empty($changes)) {
+                        $this->audit->record($actor, 'UPDATE', 'vendor_transaction', $txId, $txLabel, $bizId, null, $existing, $txPayload, null, $changes);
+                    }
+                }
+            }
+
+            foreach ($request->input('stockReturns', []) as $sr) {
+                $bizId = (string) ($sr['businessId'] ?? '');
+                if (!$this->rbac->canAccessBusiness($user, $bizId)) {
+                    continue;
+                }
+                $srId = (string) $sr['id'];
+                $existing = DB::table('stock_returns')->where('id', $srId)->first();
+                $incomingUpdated = (int) ($sr['updatedAt'] ?? $serverTime);
+                if ($existing && (int) $existing->updated_at_ms > $incomingUpdated) {
+                    continue;
+                }
+                $perfId = (string) (($sr['performedById'] ?? '') ?: ($user['id'] ?? ''));
+                $perfName = (string) (($sr['performedByName'] ?? '') ?: ($user['name'] ?? ''));
+
+                $srPayload = [
+                    'business_id' => $bizId,
+                    'product_id' => (string) ($sr['productId'] ?? ''),
+                    'product_name' => (string) ($sr['productName'] ?? ''),
+                    'vendor_id' => (string) ($sr['vendorId'] ?? ''),
+                    'vendor_name' => (string) ($sr['vendorName'] ?? ''),
+                    'quantity' => (int) ($sr['quantity'] ?? 0),
+                    'unit_rate' => (float) ($sr['unitRate'] ?? 0),
+                    'gross_amount' => (float) ($sr['grossAmount'] ?? 0),
+                    'deduction_percent' => (float) ($sr['deductionPercent'] ?? 0),
+                    'deduction_amount' => (float) ($sr['deductionAmount'] ?? 0),
+                    'cargo_charges' => (float) ($sr['cargoCharges'] ?? 0),
+                    'net_refund_amount' => (float) ($sr['netRefundAmount'] ?? 0),
+                    'status' => strtoupper((string) ($sr['status'] ?? 'PENDING')),
+                    'settlement_mode' => strtoupper((string) ($sr['settlementMode'] ?? 'NONE')),
+                    'refund_payment_method' => (string) ($sr['refundPaymentMethod'] ?? ''),
+                    'reason' => (string) ($sr['reason'] ?? ''),
+                    'notes' => (string) ($sr['notes'] ?? ''),
+                    'performed_by_id' => $perfId,
+                    'performed_by_name' => $perfName,
+                    'approved_by_id' => (string) ($sr['approvedById'] ?? ''),
+                    'approved_by_name' => (string) ($sr['approvedByName'] ?? ''),
+                    'approved_at_ms' => (int) ($sr['approvedAt'] ?? 0),
+                    'created_at_ms' => (int) ($sr['createdAt'] ?? $serverTime),
+                    'updated_at_ms' => $incomingUpdated,
+                    'server_modified_at_ms' => $serverTime,
+                    'is_deleted' => (bool) ($sr['isDeleted'] ?? false),
+                ];
+
+                DB::table('stock_returns')->updateOrInsert(['id' => $srId], $srPayload);
+
+                $srLabel = "{$srPayload['product_name']} ({$srPayload['quantity']} units)";
+                $incomingDeleted = (bool) $srPayload['is_deleted'];
+                if (!$existing) {
+                    $this->audit->record(
+                        $actor,
+                        $incomingDeleted ? 'DELETE' : 'CREATE',
+                        'stock_return',
+                        $srId,
+                        $srLabel,
+                        $bizId,
+                        null,
+                        null,
+                        $srPayload,
+                        "Submitted stock return: {$srLabel} to {$srPayload['vendor_name']} (Net Pending: " . number_format($srPayload['net_refund_amount'], 0) . ')'
+                    );
+                } elseif (!(bool) $existing->is_deleted && $incomingDeleted) {
+                    $this->audit->record($actor, 'DELETE', 'stock_return', $srId, $srLabel, $bizId, null, $existing, $srPayload);
+                } elseif ((bool) $existing->is_deleted && !$incomingDeleted) {
+                    $this->audit->record($actor, 'RESTORE', 'stock_return', $srId, $srLabel, $bizId, null, $existing, $srPayload);
+                } elseif (strtoupper((string) $existing->status) !== $srPayload['status']) {
+                    $action = $srPayload['status'] === 'APPROVED' ? 'APPROVE' : ($srPayload['status'] === 'REJECTED' ? 'REJECT' : 'UPDATE');
+                    $changes = $this->audit->diffSnapshots($existing, $srPayload);
+                    $this->audit->record(
+                        $actor,
+                        $action,
+                        'stock_return',
+                        $srId,
+                        $srLabel,
+                        $bizId,
+                        null,
+                        $existing,
+                        $srPayload,
+                        "Stock return {$srLabel} status changed {$existing->status} -> {$srPayload['status']} (Net: " . number_format($srPayload['net_refund_amount'], 0) . ')',
+                        $changes
+                    );
+                } else {
+                    $changes = $this->audit->diffSnapshots($existing, $srPayload);
+                    if (!empty($changes)) {
+                        $this->audit->record($actor, 'UPDATE', 'stock_return', $srId, $srLabel, $bizId, null, $existing, $srPayload, null, $changes);
+                    }
+                }
+            }
         });
 
         return response()->json([
@@ -502,6 +721,7 @@ class SyncController extends Controller
         $allowed = $user ? ($user['allowedBusinessIds'] ?? ['*']) : ['*'];
         $restrictBusinesses = !in_array('*', $allowed, true);
 
+        $this->vendorLedger->ensureTablesExist();
         $since = (int) $request->query('since', 0);
         $serverTime = $this->nowMs();
 
@@ -576,6 +796,8 @@ class SyncController extends Controller
             'businessId' => (string) $p->business_id,
             'name' => (string) $p->name,
             'brand' => (string) ($p->brand ?? ''),
+            'vendorId' => (string) ($p->vendor_id ?? ''),
+            'vendorName' => (string) ($p->vendor_name ?? ''),
             'category' => (string) ($p->category ?? 'General'),
             'packSize' => (string) ($p->pack_size ?? ''),
             'barcode' => (string) ($p->barcode ?? ''),
@@ -668,6 +890,83 @@ class SyncController extends Controller
             'isDeleted' => (bool) $e->is_deleted,
         ])->values();
 
+        $vendQuery = $timeFilter(DB::table('vendors'));
+        if ($restrictBusinesses) {
+            $vendQuery->whereIn('business_id', $allowed);
+        }
+        $vendors = $vendQuery->get()->map(fn ($v) => [
+            'id' => (string) $v->id,
+            'businessId' => (string) $v->business_id,
+            'name' => (string) $v->name,
+            'companyName' => (string) ($v->company_name ?? ''),
+            'phone' => (string) ($v->phone ?? ''),
+            'email' => (string) ($v->email ?? ''),
+            'address' => (string) ($v->address ?? ''),
+            'openingBalance' => (float) $v->opening_balance,
+            'notes' => (string) ($v->notes ?? ''),
+            'performedById' => (string) ($v->performed_by_id ?? ''),
+            'performedByName' => (string) ($v->performed_by_name ?? ''),
+            'createdAt' => (int) $v->created_at_ms,
+            'updatedAt' => (int) $v->updated_at_ms,
+            'isDeleted' => (bool) $v->is_deleted,
+        ])->values();
+
+        $vtQuery = $timeFilter(DB::table('vendor_transactions'));
+        if ($restrictBusinesses) {
+            $vtQuery->whereIn('business_id', $allowed);
+        }
+        $vendorTransactions = $vtQuery->get()->map(fn ($vt) => [
+            'id' => (string) $vt->id,
+            'businessId' => (string) $vt->business_id,
+            'vendorId' => (string) $vt->vendor_id,
+            'vendorName' => (string) ($vt->vendor_name ?? ''),
+            'type' => (string) ($vt->type ?? 'VENDOR_PAYMENT'),
+            'amount' => (float) $vt->amount,
+            'signedAmount' => (float) $vt->signed_amount,
+            'paymentMethod' => (string) ($vt->payment_method ?? 'Cash'),
+            'referenceId' => (string) ($vt->reference_id ?? ''),
+            'referenceLabel' => (string) ($vt->reference_label ?? ''),
+            'notes' => (string) ($vt->notes ?? ''),
+            'performedById' => (string) ($vt->performed_by_id ?? ''),
+            'performedByName' => (string) ($vt->performed_by_name ?? ''),
+            'transactionDateMillis' => (int) $vt->transaction_date_millis,
+            'updatedAt' => (int) $vt->updated_at_ms,
+            'isDeleted' => (bool) $vt->is_deleted,
+        ])->values();
+
+        $srQuery = $timeFilter(DB::table('stock_returns'));
+        if ($restrictBusinesses) {
+            $srQuery->whereIn('business_id', $allowed);
+        }
+        $stockReturns = $srQuery->get()->map(fn ($sr) => [
+            'id' => (string) $sr->id,
+            'businessId' => (string) $sr->business_id,
+            'productId' => (string) $sr->product_id,
+            'productName' => (string) $sr->product_name,
+            'vendorId' => (string) ($sr->vendor_id ?? ''),
+            'vendorName' => (string) ($sr->vendor_name ?? ''),
+            'quantity' => (int) $sr->quantity,
+            'unitRate' => (float) $sr->unit_rate,
+            'grossAmount' => (float) $sr->gross_amount,
+            'deductionPercent' => (float) $sr->deduction_percent,
+            'deductionAmount' => (float) $sr->deduction_amount,
+            'cargoCharges' => (float) $sr->cargo_charges,
+            'netRefundAmount' => (float) $sr->net_refund_amount,
+            'status' => (string) ($sr->status ?? 'PENDING'),
+            'settlementMode' => (string) ($sr->settlement_mode ?? 'NONE'),
+            'refundPaymentMethod' => (string) ($sr->refund_payment_method ?? ''),
+            'reason' => (string) ($sr->reason ?? ''),
+            'notes' => (string) ($sr->notes ?? ''),
+            'performedById' => (string) ($sr->performed_by_id ?? ''),
+            'performedByName' => (string) ($sr->performed_by_name ?? ''),
+            'approvedById' => (string) ($sr->approved_by_id ?? ''),
+            'approvedByName' => (string) ($sr->approved_by_name ?? ''),
+            'approvedAt' => (int) $sr->approved_at_ms,
+            'createdAt' => (int) $sr->created_at_ms,
+            'updatedAt' => (int) $sr->updated_at_ms,
+            'isDeleted' => (bool) $sr->is_deleted,
+        ])->values();
+
         return response()->json([
             'serverTime' => $serverTime,
             'user' => $user,
@@ -676,6 +975,9 @@ class SyncController extends Controller
             'products' => $products,
             'invoices' => $invoices,
             'expenses' => $expenses,
+            'vendors' => $vendors,
+            'vendorTransactions' => $vendorTransactions,
+            'stockReturns' => $stockReturns,
         ]);
     }
 }

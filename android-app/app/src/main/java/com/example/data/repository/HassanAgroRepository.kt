@@ -16,8 +16,16 @@ import com.example.data.local.MonthlyTotalRow
 import com.example.data.local.PreferencesStore
 import com.example.data.local.ProductEntity
 import com.example.data.local.ServerSyncConfig
+import com.example.data.local.StockReturnEntity
+import com.example.data.local.StockReturnSettlementMode
+import com.example.data.local.StockReturnStatus
 import com.example.data.local.SyncStatus
 import com.example.data.local.ThemeAppearanceMode
+import com.example.data.local.VendorEntity
+import com.example.data.local.VendorLedgerMath
+import com.example.data.local.VendorPurchaseSettlementMode
+import com.example.data.local.VendorTransactionEntity
+import com.example.data.local.VendorTransactionType
 import com.example.data.remote.CustomServerClientFactory
 import com.example.data.remote.LoginRequest
 import com.example.data.remote.RegisterRequest
@@ -66,6 +74,9 @@ class HassanAgroRepository(
     private val productDao = db.productDao()
     private val invoiceDao = db.invoiceDao()
     private val expenseDao = db.expenseDao()
+    private val vendorDao = db.vendorDao()
+    private val vendorTransactionDao = db.vendorTransactionDao()
+    private val stockReturnDao = db.stockReturnDao()
 
     val businessesFlow: Flow<List<BusinessEntity>> = businessDao.observeBusinesses()
     val activeBusinessIdFlow: Flow<String> = prefs.activeBusinessIdFlow
@@ -86,13 +97,20 @@ class HassanAgroRepository(
     val allInvoicesFlow: Flow<List<InvoiceWithItems>> = invoiceDao.observeAllActive()
     val allExpensesFlow: Flow<List<ExpenseEntity>> = expenseDao.observeAllActive()
 
-    val pendingSyncCountFlow: Flow<Int> = combine(
+    private val corePendingCountFlow: Flow<Int> = combine(
         businessDao.observePendingCount(),
         customerDao.observePendingCount(),
         productDao.observePendingCount(),
         invoiceDao.observePendingCount(),
         expenseDao.observePendingCount()
     ) { b, c, p, i, e -> b + c + p + i + e }
+
+    val pendingSyncCountFlow: Flow<Int> = combine(
+        corePendingCountFlow,
+        vendorDao.observePendingCount(),
+        vendorTransactionDao.observePendingCount(),
+        stockReturnDao.observePendingCount()
+    ) { core, v, vt, sr -> core + v + vt + sr }
 
     fun observeCustomers(businessId: String): Flow<List<CustomerEntity>> =
         customerDao.observeByBusiness(businessId)
@@ -105,6 +123,15 @@ class HassanAgroRepository(
 
     fun observeExpenses(businessId: String): Flow<List<ExpenseEntity>> =
         expenseDao.observeByBusiness(businessId)
+
+    fun observeVendors(businessId: String): Flow<List<VendorEntity>> =
+        vendorDao.observeByBusiness(businessId)
+
+    fun observeVendorTransactions(businessId: String): Flow<List<VendorTransactionEntity>> =
+        vendorTransactionDao.observeByBusiness(businessId)
+
+    fun observeStockReturns(businessId: String): Flow<List<StockReturnEntity>> =
+        stockReturnDao.observeByBusiness(businessId)
 
     fun observeMonthlySalesTotals(businessId: String, sinceMillis: Long): Flow<List<MonthlyTotalRow>> =
         invoiceDao.observeMonthlySalesTotals(businessId, sinceMillis)
@@ -145,6 +172,9 @@ class HassanAgroRepository(
             invoiceDao.deleteAllItems()
             invoiceDao.deleteAll()
             expenseDao.deleteAll()
+            stockReturnDao.deleteAll()
+            vendorTransactionDao.deleteAll()
+            vendorDao.deleteAll()
             productDao.deleteAll()
             customerDao.deleteAll()
             businessDao.deleteAll()
@@ -433,14 +463,20 @@ class HassanAgroRepository(
         newExpiryMillis: Long,
         performedById: String,
         performedByName: String,
-        updatedPurchasePrice: Double? = null
+        updatedPurchasePrice: Double? = null,
+        vendorId: String? = null,
+        vendorName: String? = null
     ): ProductEntity? {
         val existing = productDao.getById(productId) ?: return null
+        val resolvedVendorId = if (vendorId != null) vendorId else existing.vendorId
+        val resolvedVendorName = if (vendorName != null) vendorName else existing.vendorName
         val updated = existing.copy(
             stockQty = existing.stockQty + addQty,
             purchasePrice = updatedPurchasePrice?.takeIf { it > 0.0 } ?: existing.purchasePrice,
             batchNumber = newBatchNumber.ifBlank { existing.batchNumber },
             expiryDateMillis = newExpiryMillis,
+            vendorId = resolvedVendorId,
+            vendorName = resolvedVendorName,
             performedById = performedById,
             performedByName = performedByName,
             updatedAt = System.currentTimeMillis(),
@@ -562,6 +598,372 @@ class HassanAgroRepository(
         )
     }
 
+    // ---------- Vendor Accounts, Ledger & Supplier Stock Returns ----------
+
+    suspend fun getVendorById(vendorId: String): VendorEntity? = vendorDao.getById(vendorId)
+
+    suspend fun saveVendor(vendor: VendorEntity, performedById: String, performedByName: String) {
+        val now = System.currentTimeMillis()
+        vendorDao.upsert(
+            vendor.copy(
+                performedById = performedById,
+                performedByName = performedByName,
+                updatedAt = now,
+                syncStatus = SyncStatus.PENDING.name
+            )
+        )
+    }
+
+    suspend fun deleteVendor(vendorId: String, performedById: String = "", performedByName: String = "") {
+        vendorDao.softDelete(
+            id = vendorId,
+            performedById = performedById,
+            performedByName = performedByName
+        )
+    }
+
+    suspend fun recordVendorPayment(
+        businessId: String,
+        vendorId: String,
+        amount: Double,
+        paymentMethod: String,
+        notes: String,
+        proofImagePath: String?,
+        performedById: String,
+        performedByName: String,
+        transactionDateMillis: Long = System.currentTimeMillis()
+    ): VendorTransactionEntity? {
+        val cleanAmount = VendorLedgerMath.round2(amount)
+        if (cleanAmount <= 0.0) return null
+        val vendor = vendorDao.getById(vendorId) ?: return null
+        val now = System.currentTimeMillis()
+        val tx = VendorTransactionEntity(
+            businessId = businessId,
+            vendorId = vendor.id,
+            vendorName = vendor.name,
+            type = VendorTransactionType.VENDOR_PAYMENT.name,
+            amount = cleanAmount,
+            signedAmount = cleanAmount,
+            paymentMethod = paymentMethod.ifBlank { "Cash" },
+            referenceId = "",
+            referenceLabel = "Payment / Advance",
+            notes = notes.trim(),
+            proofImagePath = proofImagePath,
+            performedById = performedById,
+            performedByName = performedByName,
+            transactionDateMillis = transactionDateMillis,
+            updatedAt = now,
+            syncStatus = SyncStatus.PENDING.name
+        )
+        vendorTransactionDao.upsert(tx)
+        return tx
+    }
+
+    /**
+     * Records a vendor-linked stock purchase without duplicating balance changes:
+     * - VENDOR_ACCOUNT: posts -totalCost (consumes advance balance first, remainder becomes payable).
+     * - DIRECT_PAYMENT: posts -totalCost (STOCK_PURCHASE) and +totalCost (VENDOR_PAYMENT) for full audit history with 0 net balance change.
+     */
+    suspend fun recordVendorStockPurchase(
+        businessId: String,
+        vendorId: String,
+        productId: String,
+        productName: String,
+        quantity: Int,
+        unitCost: Double,
+        settlementMode: VendorPurchaseSettlementMode,
+        paymentMethod: String,
+        notes: String,
+        proofImagePath: String?,
+        performedById: String,
+        performedByName: String
+    ) {
+        if (vendorId.isBlank() || settlementMode == VendorPurchaseSettlementMode.NONE) return
+        val totalCost = VendorLedgerMath.round2(quantity.coerceAtLeast(0) * unitCost.coerceAtLeast(0.0))
+        if (totalCost <= 0.0) return
+        val vendor = vendorDao.getById(vendorId) ?: return
+        val now = System.currentTimeMillis()
+        val label = "$productName (+$quantity)"
+
+        db.withTransaction {
+            vendorTransactionDao.upsert(
+                VendorTransactionEntity(
+                    businessId = businessId,
+                    vendorId = vendor.id,
+                    vendorName = vendor.name,
+                    type = VendorTransactionType.STOCK_PURCHASE.name,
+                    amount = totalCost,
+                    signedAmount = -totalCost,
+                    paymentMethod = if (settlementMode == VendorPurchaseSettlementMode.VENDOR_ACCOUNT) {
+                        "Vendor Account"
+                    } else {
+                        paymentMethod.ifBlank { "Cash" }
+                    },
+                    referenceId = productId,
+                    referenceLabel = label,
+                    notes = notes.trim(),
+                    proofImagePath = if (settlementMode == VendorPurchaseSettlementMode.VENDOR_ACCOUNT) proofImagePath else null,
+                    performedById = performedById,
+                    performedByName = performedByName,
+                    transactionDateMillis = now,
+                    updatedAt = now,
+                    syncStatus = SyncStatus.PENDING.name
+                )
+            )
+            if (settlementMode == VendorPurchaseSettlementMode.DIRECT_PAYMENT) {
+                vendorTransactionDao.upsert(
+                    VendorTransactionEntity(
+                        businessId = businessId,
+                        vendorId = vendor.id,
+                        vendorName = vendor.name,
+                        type = VendorTransactionType.VENDOR_PAYMENT.name,
+                        amount = totalCost,
+                        signedAmount = totalCost,
+                        paymentMethod = paymentMethod.ifBlank { "Cash" },
+                        referenceId = productId,
+                        referenceLabel = "Direct Payment: $label",
+                        notes = notes.trim().ifBlank { "Paid directly on stock purchase" },
+                        proofImagePath = proofImagePath,
+                        performedById = performedById,
+                        performedByName = performedByName,
+                        transactionDateMillis = now + 1L,
+                        updatedAt = now + 1L,
+                        syncStatus = SyncStatus.PENDING.name
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * Submits a supplier stock return in PENDING status:
+     * - Immediately deducts returned quantity from product stock.
+     * - Does NOT modify vendor balance until the company approves and user settles it.
+     */
+    suspend fun submitStockReturn(
+        businessId: String,
+        productId: String,
+        vendorId: String,
+        vendorNameFallback: String,
+        quantity: Int,
+        unitRate: Double,
+        deductionPercent: Double,
+        cargoCharges: Double,
+        reason: String,
+        notes: String,
+        proofImagePath: String?,
+        performedById: String,
+        performedByName: String
+    ): Result<StockReturnEntity> {
+        if (quantity <= 0) return Result.failure(IllegalArgumentException("Return quantity must be greater than 0"))
+        if (unitRate <= 0.0) return Result.failure(IllegalArgumentException("Return unit rate must be greater than 0"))
+
+        return try {
+            val created = db.withTransaction {
+                val product = productDao.getById(productId)
+                    ?: throw IllegalStateException("Product not found")
+                if (quantity > product.stockQty) {
+                    throw IllegalStateException("Cannot return $quantity units. Only ${product.stockQty} units in stock.")
+                }
+                val resolvedVendor = if (vendorId.isNotBlank()) vendorDao.getById(vendorId) else null
+                val resolvedVendorId = resolvedVendor?.id ?: vendorId.trim()
+                val resolvedVendorName = resolvedVendor?.name
+                    ?: vendorNameFallback.trim().ifBlank { product.vendorName.ifBlank { product.brand } }
+
+                val calc = VendorLedgerMath.calculateStockReturn(
+                    quantity = quantity,
+                    unitRate = unitRate,
+                    deductionPercent = deductionPercent,
+                    cargoCharges = cargoCharges
+                )
+                val now = System.currentTimeMillis()
+                val entity = StockReturnEntity(
+                    businessId = businessId,
+                    productId = product.id,
+                    productName = product.name,
+                    vendorId = resolvedVendorId,
+                    vendorName = resolvedVendorName,
+                    quantity = quantity,
+                    unitRate = VendorLedgerMath.round2(unitRate),
+                    grossAmount = calc.grossAmount,
+                    deductionPercent = calc.deductionPercent,
+                    deductionAmount = calc.deductionAmount,
+                    cargoCharges = calc.cargoCharges,
+                    netRefundAmount = calc.netRefundAmount,
+                    status = StockReturnStatus.PENDING.name,
+                    settlementMode = StockReturnSettlementMode.NONE.name,
+                    reason = reason.trim(),
+                    notes = notes.trim(),
+                    proofImagePath = proofImagePath,
+                    performedById = performedById,
+                    performedByName = performedByName,
+                    createdAt = now,
+                    updatedAt = now,
+                    syncStatus = SyncStatus.PENDING.name
+                )
+                productDao.adjustStock(
+                    id = product.id,
+                    delta = -quantity,
+                    timestamp = now,
+                    performedById = performedById,
+                    performedByName = performedByName
+                )
+                stockReturnDao.upsert(entity)
+                entity
+            }
+            Result.success(created)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Approves a PENDING stock return exactly once inside a DB transaction:
+     * - VENDOR_CREDIT: adds +netRefundAmount to vendor account balance via STOCK_RETURN_CREDIT.
+     * - DIRECT_REFUND: logs STOCK_RETURN_REFUND with 0.0 balance delta (cash/bank refund received directly).
+     */
+    suspend fun approveStockReturn(
+        returnId: String,
+        settlementMode: StockReturnSettlementMode,
+        refundPaymentMethod: String,
+        settlementNotes: String,
+        settlementProofImagePath: String?,
+        approvedById: String,
+        approvedByName: String
+    ): Result<StockReturnEntity> {
+        return try {
+            val updated = db.withTransaction {
+                val existing = stockReturnDao.getById(returnId)
+                    ?: throw IllegalStateException("Stock return record not found")
+                if (!existing.status.equals(StockReturnStatus.PENDING.name, ignoreCase = true)) {
+                    throw IllegalStateException("This stock return has already been ${existing.status.lowercase()}")
+                }
+                if (settlementMode == StockReturnSettlementMode.VENDOR_CREDIT && existing.vendorId.isBlank()) {
+                    throw IllegalStateException("Link a vendor to credit the vendor account, or choose Refund Received.")
+                }
+
+                val now = System.currentTimeMillis()
+                val combinedNotes = buildString {
+                    if (existing.notes.isNotBlank()) append(existing.notes.trim())
+                    if (settlementNotes.isNotBlank()) {
+                        if (isNotEmpty()) append(" | ")
+                        append("Settlement: ").append(settlementNotes.trim())
+                    }
+                }
+                val resolvedMethod = when (settlementMode) {
+                    StockReturnSettlementMode.VENDOR_CREDIT -> "Vendor Account Credit"
+                    StockReturnSettlementMode.DIRECT_REFUND -> refundPaymentMethod.ifBlank { "Cash" }
+                    StockReturnSettlementMode.NONE -> ""
+                }
+
+                val approved = existing.copy(
+                    status = StockReturnStatus.APPROVED.name,
+                    settlementMode = settlementMode.name,
+                    refundPaymentMethod = resolvedMethod,
+                    notes = combinedNotes,
+                    settlementProofImagePath = settlementProofImagePath ?: existing.settlementProofImagePath,
+                    approvedById = approvedById,
+                    approvedByName = approvedByName,
+                    approvedAt = now,
+                    updatedAt = now,
+                    syncStatus = SyncStatus.PENDING.name
+                )
+                stockReturnDao.upsert(approved)
+
+                if (existing.vendorId.isNotBlank() && existing.netRefundAmount > 0.0) {
+                    val txType = if (settlementMode == StockReturnSettlementMode.VENDOR_CREDIT) {
+                        VendorTransactionType.STOCK_RETURN_CREDIT.name
+                    } else {
+                        VendorTransactionType.STOCK_RETURN_REFUND.name
+                    }
+                    // Guard against duplicate ledger entry for the same return
+                    val alreadyLogged = vendorTransactionDao.findByReferenceAndType(existing.id, txType)
+                    if (alreadyLogged == null) {
+                        val signedDelta = if (settlementMode == StockReturnSettlementMode.VENDOR_CREDIT) {
+                            existing.netRefundAmount
+                        } else {
+                            0.0
+                        }
+                        vendorTransactionDao.upsert(
+                            VendorTransactionEntity(
+                                businessId = existing.businessId,
+                                vendorId = existing.vendorId,
+                                vendorName = existing.vendorName,
+                                type = txType,
+                                amount = existing.netRefundAmount,
+                                signedAmount = signedDelta,
+                                paymentMethod = resolvedMethod,
+                                referenceId = existing.id,
+                                referenceLabel = "Return: ${existing.productName} (${existing.quantity} units)",
+                                notes = settlementNotes.trim().ifBlank { existing.reason.ifBlank { "Approved stock return" } },
+                                proofImagePath = settlementProofImagePath ?: existing.proofImagePath,
+                                performedById = approvedById,
+                                performedByName = approvedByName,
+                                transactionDateMillis = now,
+                                updatedAt = now,
+                                syncStatus = SyncStatus.PENDING.name
+                            )
+                        )
+                    }
+                }
+                approved
+            }
+            Result.success(updated)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Rejects / cancels a PENDING stock return and restores the returned units back to product stock.
+     */
+    suspend fun rejectStockReturn(
+        returnId: String,
+        rejectionReason: String,
+        approvedById: String,
+        approvedByName: String
+    ): Result<StockReturnEntity> {
+        return try {
+            val updated = db.withTransaction {
+                val existing = stockReturnDao.getById(returnId)
+                    ?: throw IllegalStateException("Stock return record not found")
+                if (!existing.status.equals(StockReturnStatus.PENDING.name, ignoreCase = true)) {
+                    throw IllegalStateException("Only pending returns can be rejected")
+                }
+                val now = System.currentTimeMillis()
+                val combinedNotes = buildString {
+                    if (existing.notes.isNotBlank()) append(existing.notes.trim())
+                    if (rejectionReason.isNotBlank()) {
+                        if (isNotEmpty()) append(" | ")
+                        append("Rejected: ").append(rejectionReason.trim())
+                    }
+                }
+                val rejected = existing.copy(
+                    status = StockReturnStatus.REJECTED.name,
+                    settlementMode = StockReturnSettlementMode.NONE.name,
+                    notes = combinedNotes,
+                    approvedById = approvedById,
+                    approvedByName = approvedByName,
+                    approvedAt = now,
+                    updatedAt = now,
+                    syncStatus = SyncStatus.PENDING.name
+                )
+                stockReturnDao.upsert(rejected)
+                productDao.adjustStock(
+                    id = existing.productId,
+                    delta = existing.quantity,
+                    timestamp = now,
+                    performedById = approvedById,
+                    performedByName = approvedByName
+                )
+                rejected
+            }
+            Result.success(updated)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun setAutoSyncEnabled(enabled: Boolean) {
         prefs.setAutoSyncEnabled(enabled)
     }
@@ -590,9 +992,13 @@ class HassanAgroRepository(
             val pendingProducts = productDao.getPendingSync()
             val pendingInvoices = invoiceDao.getPendingSync()
             val pendingExpenses = expenseDao.getPendingSync()
+            val pendingVendors = vendorDao.getPendingSync()
+            val pendingVendorTransactions = vendorTransactionDao.getPendingSync()
+            val pendingStockReturns = stockReturnDao.getPendingSync()
 
             val totalToPush = pendingBusinesses.size + pendingCustomers.size + pendingProducts.size +
-                pendingInvoices.size + pendingExpenses.size
+                pendingInvoices.size + pendingExpenses.size + pendingVendors.size +
+                pendingVendorTransactions.size + pendingStockReturns.size
 
             if (totalToPush > 0) {
                 val pushResp = api.pushSync(
@@ -602,7 +1008,10 @@ class HassanAgroRepository(
                         customers = pendingCustomers.map { it.toDto() },
                         products = pendingProducts.map { it.toDto() },
                         invoices = pendingInvoices.map { it.toDto() },
-                        expenses = pendingExpenses.map { it.toDto() }
+                        expenses = pendingExpenses.map { it.toDto() },
+                        vendors = pendingVendors.map { it.toDto() },
+                        vendorTransactions = pendingVendorTransactions.map { it.toDto() },
+                        stockReturns = pendingStockReturns.map { it.toDto() }
                     )
                 )
                 if (!pushResp.accepted) {
@@ -616,6 +1025,9 @@ class HassanAgroRepository(
                 if (pendingProducts.isNotEmpty()) productDao.markSynced(pendingProducts.map { it.id })
                 if (pendingInvoices.isNotEmpty()) invoiceDao.markSynced(pendingInvoices.map { it.invoice.id })
                 if (pendingExpenses.isNotEmpty()) expenseDao.markSynced(pendingExpenses.map { it.id })
+                if (pendingVendors.isNotEmpty()) vendorDao.markSynced(pendingVendors.map { it.id })
+                if (pendingVendorTransactions.isNotEmpty()) vendorTransactionDao.markSynced(pendingVendorTransactions.map { it.id })
+                if (pendingStockReturns.isNotEmpty()) stockReturnDao.markSynced(pendingStockReturns.map { it.id })
             }
 
             // 2. Pull remote changes since last sync
@@ -655,6 +1067,32 @@ class HassanAgroRepository(
                     val local = expenseDao.getById(dto.id)
                     if (local == null || dto.updatedAt >= local.updatedAt) {
                         expenseDao.upsert(dto.toEntity())
+                        pulled++
+                    }
+                }
+                pullResp.vendors.forEach { dto ->
+                    val local = vendorDao.getById(dto.id)
+                    if (local == null || dto.updatedAt >= local.updatedAt) {
+                        vendorDao.upsert(dto.toEntity(existingProofPath = local?.openingProofImagePath))
+                        pulled++
+                    }
+                }
+                pullResp.vendorTransactions.forEach { dto ->
+                    val local = vendorTransactionDao.getById(dto.id)
+                    if (local == null || dto.updatedAt >= local.updatedAt) {
+                        vendorTransactionDao.upsert(dto.toEntity(existingProofPath = local?.proofImagePath))
+                        pulled++
+                    }
+                }
+                pullResp.stockReturns.forEach { dto ->
+                    val local = stockReturnDao.getById(dto.id)
+                    if (local == null || dto.updatedAt >= local.updatedAt) {
+                        stockReturnDao.upsert(
+                            dto.toEntity(
+                                existingProofPath = local?.proofImagePath,
+                                existingSettlementProofPath = local?.settlementProofImagePath
+                            )
+                        )
                         pulled++
                     }
                 }

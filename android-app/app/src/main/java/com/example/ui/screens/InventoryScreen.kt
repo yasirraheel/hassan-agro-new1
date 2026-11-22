@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.AssignmentReturn
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.AutoFixHigh
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FloatingActionButton
@@ -63,6 +66,13 @@ import com.example.data.local.ExpiryStatus
 import com.example.data.local.PaymentMethod
 import com.example.data.local.PricingTier
 import com.example.data.local.ProductEntity
+import com.example.data.local.StockReturnEntity
+import com.example.data.local.StockReturnSettlementMode
+import com.example.data.local.StockReturnStatus
+import com.example.data.local.VendorEntity
+import com.example.data.local.VendorLedgerMath
+import com.example.data.local.VendorPurchaseSettlementMode
+import com.example.data.local.VendorTransactionEntity
 import com.example.data.local.calculateSuggestedTierPrices
 import com.example.ui.components.AgriFilterChip
 import com.example.ui.components.AppConfirmDeleteDialog
@@ -79,27 +89,51 @@ import com.example.util.Formatters
 import com.example.viewmodel.InventoryFilter
 import java.util.concurrent.TimeUnit
 
+private enum class InventorySubTab(val label: String) {
+    PRODUCTS("Products"),
+    VENDORS("Vendors"),
+    RETURNS("Returns")
+}
+
 @Composable
 fun InventoryScreen(
     activeBusiness: BusinessEntity,
     products: List<ProductEntity>,
+    vendors: List<VendorEntity>,
+    vendorTransactions: List<VendorTransactionEntity>,
+    stockReturns: List<StockReturnEntity>,
     activeFilter: InventoryFilter,
     onFilterChange: (InventoryFilter) -> Unit,
     onRequestScan: () -> Unit,
     pendingNewProductBarcode: String?,
     pendingRestockProduct: ProductEntity?,
     onClearScanPrompts: () -> Unit,
-    onSaveProduct: (ProductEntity, Boolean, String) -> Unit,
-    onRestockProduct: (String, Int, String, Long, Double?, Boolean, String) -> Unit,
+    onSaveProduct: (ProductEntity, Boolean, String, VendorPurchaseSettlementMode, String?) -> Unit,
+    onRestockProduct: (String, Int, String, Long, Double?, Boolean, String, String?, String?, VendorPurchaseSettlementMode, String?) -> Unit,
     onDeleteProduct: (String) -> Unit,
+    onSaveVendor: (VendorEntity) -> Unit,
+    onDeleteVendor: (String) -> Unit,
+    onRecordVendorPayment: (String, Double, String, String, String?) -> Unit,
+    onSubmitStockReturn: (String, String, String, Int, Double, Double, Double, String, String, String?) -> Unit,
+    onApproveStockReturn: (String, StockReturnSettlementMode, String, String, String?) -> Unit,
+    onRejectStockReturn: (String, String) -> Unit,
+    onSaveProofImage: suspend (String, Uri) -> String?,
     modifier: Modifier = Modifier
 ) {
+    var activeSubTab by remember { mutableStateOf(InventorySubTab.PRODUCTS) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var editingProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var showAddProductSheet by remember { mutableStateOf(false) }
     var quickRestockTarget by remember { mutableStateOf<ProductEntity?>(null) }
+    var returnTargetProduct by remember { mutableStateOf<ProductEntity?>(null) }
     var deleteTargetProduct by remember { mutableStateOf<ProductEntity?>(null) }
+    var triggerAddVendor by remember { mutableStateOf(false) }
+    var triggerAddReturn by remember { mutableStateOf(false) }
+
+    val pendingReturnCount = remember(stockReturns) {
+        stockReturns.count { it.status.equals(StockReturnStatus.PENDING.name, ignoreCase = true) }
+    }
 
     val customCategories = remember(activeBusiness.productCategoriesJson, activeBusiness.businessType) {
         activeBusiness.productCategories()
@@ -114,6 +148,7 @@ fun InventoryScreen(
             val matchesQuery = searchQuery.isBlank() ||
                 p.name.contains(searchQuery, ignoreCase = true) ||
                 p.brand.contains(searchQuery, ignoreCase = true) ||
+                p.vendorName.contains(searchQuery, ignoreCase = true) ||
                 p.barcode.contains(searchQuery, ignoreCase = true) ||
                 p.batchNumber.contains(searchQuery, ignoreCase = true) ||
                 p.category.contains(searchQuery, ignoreCase = true)
@@ -129,121 +164,211 @@ fun InventoryScreen(
         }
     }
 
+    val semantic = LocalSemanticColors.current
+
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 760.dp)
         ) {
-            // Compact Search + Matched Scan Button Row
+            // Top Sub-Tab Switcher: Products | Vendors | Returns (with pending badge)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                CompactSearchBar(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = "Search product, SKU, category...",
-                    testTagName = "inventory_search_input",
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = onRequestScan,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("inventory_scan_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.QrCodeScanner,
-                        contentDescription = stringResource(R.string.cd_scan_barcode),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Scan", maxLines = 1, softWrap = false)
-                }
-            }
-
-            // Status Filter Chips (Expiry chips shown only when enabled for this business)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                visibleFilters.forEach { filter ->
-                    AgriFilterChip(
-                        selected = activeFilter == filter,
-                        onClick = { onFilterChange(filter) },
-                        label = filter.label,
-                        modifier = Modifier.testTag("inventory_filter_${filter.name.lowercase()}")
-                    )
-                }
-            }
-
-            // Custom Per-Business Category Filter Strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                AgriFilterChip(
-                    selected = selectedCategory == null,
-                    onClick = { selectedCategory = null },
-                    label = "All Categories"
-                )
-                customCategories.forEach { cat ->
-                    AgriFilterChip(
-                        selected = selectedCategory == cat,
-                        onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                        label = cat
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            if (filteredProducts.isEmpty()) {
-                Box(modifier = Modifier.padding(16.dp)) {
-                    EmptyStateCard(
-                        icon = Icons.Default.Inventory2,
-                        title = if (products.isEmpty()) "No inventory stock yet" else "No matching products",
-                        subtitle = if (products.isEmpty())
-                            "Scan any product barcode or tap Add Product to manage inventory, stock alerts, and multi-tier pricing for ${activeBusiness.name}."
-                        else
-                            "Try clearing your search or switching category/stock filter chips.",
-                        actionLabel = if (products.isEmpty()) "Add Product" else null,
-                        onAction = if (products.isEmpty()) { { showAddProductSheet = true } } else null,
-                        actionTestTag = "inventory_empty_add_button"
-                    )
-                }
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(filteredProducts, key = { it.id }) { product ->
-                        ProductStockCard(
-                            business = activeBusiness,
-                            product = product,
-                            onEdit = { editingProduct = product },
-                            onRestock = { quickRestockTarget = product },
-                            onDelete = { deleteTargetProduct = product }
-                        )
+                InventorySubTab.entries.forEach { tab ->
+                    val selected = activeSubTab == tab
+                    val label = when (tab) {
+                        InventorySubTab.PRODUCTS -> "Products (${products.size})"
+                        InventorySubTab.VENDORS -> "Vendors (${vendors.size})"
+                        InventorySubTab.RETURNS -> if (pendingReturnCount > 0) "Returns ($pendingReturnCount)" else "Returns"
                     }
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clickable { activeSubTab = tab }
+                            .testTag("inventory_subtab_${tab.name.lowercase()}"),
+                        shape = RoundedCornerShape(12.dp),
+                        color = when {
+                            selected -> MaterialTheme.colorScheme.primary
+                            tab == InventorySubTab.RETURNS && pendingReturnCount > 0 -> semantic.warningBg
+                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                        }
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                color = when {
+                                    selected -> MaterialTheme.colorScheme.onPrimary
+                                    tab == InventorySubTab.RETURNS && pendingReturnCount > 0 -> semantic.warningFg
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            when (activeSubTab) {
+                InventorySubTab.PRODUCTS -> {
+                    // Compact Search + Matched Scan Button Row
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CompactSearchBar(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = "Search product, vendor, SKU...",
+                            testTagName = "inventory_search_input",
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = onRequestScan,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("inventory_scan_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.QrCodeScanner,
+                                contentDescription = stringResource(R.string.cd_scan_barcode),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Scan", maxLines = 1, softWrap = false)
+                        }
+                    }
+
+                    // Status Filter Chips (Expiry chips shown only when enabled for this business)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        visibleFilters.forEach { filter ->
+                            AgriFilterChip(
+                                selected = activeFilter == filter,
+                                onClick = { onFilterChange(filter) },
+                                label = filter.label,
+                                modifier = Modifier.testTag("inventory_filter_${filter.name.lowercase()}")
+                            )
+                        }
+                    }
+
+                    // Custom Per-Business Category Filter Strip
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AgriFilterChip(
+                            selected = selectedCategory == null,
+                            onClick = { selectedCategory = null },
+                            label = "All Categories"
+                        )
+                        customCategories.forEach { cat ->
+                            AgriFilterChip(
+                                selected = selectedCategory == cat,
+                                onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
+                                label = cat
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+
+                    if (filteredProducts.isEmpty()) {
+                        Box(modifier = Modifier.padding(16.dp)) {
+                            EmptyStateCard(
+                                icon = Icons.Default.Inventory2,
+                                title = if (products.isEmpty()) "No inventory stock yet" else "No matching products",
+                                subtitle = if (products.isEmpty())
+                                    "Scan any product barcode or tap Add Product to manage inventory, stock alerts, and multi-tier pricing for ${activeBusiness.name}."
+                                else
+                                    "Try clearing your search or switching category/stock filter chips.",
+                                actionLabel = if (products.isEmpty()) "Add Product" else null,
+                                onAction = if (products.isEmpty()) { { showAddProductSheet = true } } else null,
+                                actionTestTag = "inventory_empty_add_button"
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(filteredProducts, key = { it.id }) { product ->
+                                ProductStockCard(
+                                    business = activeBusiness,
+                                    product = product,
+                                    onEdit = { editingProduct = product },
+                                    onRestock = { quickRestockTarget = product },
+                                    onReturnStock = { returnTargetProduct = product },
+                                    onDelete = { deleteTargetProduct = product }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                InventorySubTab.VENDORS -> {
+                    VendorsTabContent(
+                        activeBusiness = activeBusiness,
+                        vendors = vendors,
+                        vendorTransactions = vendorTransactions,
+                        stockReturns = stockReturns,
+                        onSaveVendor = onSaveVendor,
+                        onDeleteVendor = onDeleteVendor,
+                        onRecordVendorPayment = onRecordVendorPayment,
+                        onSaveProofImage = onSaveProofImage,
+                        showAddVendorExternal = triggerAddVendor,
+                        onConsumeAddVendorExternal = { triggerAddVendor = false }
+                    )
+                }
+
+                InventorySubTab.RETURNS -> {
+                    StockReturnsTabContent(
+                        activeBusiness = activeBusiness,
+                        products = products,
+                        vendors = vendors,
+                        vendorTransactions = vendorTransactions,
+                        stockReturns = stockReturns,
+                        onSubmitStockReturn = onSubmitStockReturn,
+                        onApproveStockReturn = onApproveStockReturn,
+                        onRejectStockReturn = onRejectStockReturn,
+                        onSaveVendor = onSaveVendor,
+                        onSaveProofImage = onSaveProofImage,
+                        showAddReturnExternal = triggerAddReturn,
+                        onConsumeAddReturnExternal = { triggerAddReturn = false }
+                    )
                 }
             }
         }
 
         FloatingActionButton(
-            onClick = { showAddProductSheet = true },
+            onClick = {
+                when (activeSubTab) {
+                    InventorySubTab.PRODUCTS -> showAddProductSheet = true
+                    InventorySubTab.VENDORS -> triggerAddVendor = true
+                    InventorySubTab.RETURNS -> triggerAddReturn = true
+                }
+            },
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier
@@ -260,8 +385,12 @@ fun InventoryScreen(
             business = activeBusiness,
             existing = editingProduct,
             prefilledBarcode = pendingNewProductBarcode,
-            onSave = { saved, recordStockPurchase, paymentMethod ->
-                onSaveProduct(saved, recordStockPurchase, paymentMethod)
+            vendors = vendors,
+            vendorTransactions = vendorTransactions,
+            onQuickAddVendor = onSaveVendor,
+            onSaveProofImage = onSaveProofImage,
+            onSave = { saved, recordStockPurchase, paymentMethod, settlementMode, proofPath ->
+                onSaveProduct(saved, recordStockPurchase, paymentMethod, settlementMode, proofPath)
                 showAddProductSheet = false
                 editingProduct = null
                 onClearScanPrompts()
@@ -279,8 +408,24 @@ fun InventoryScreen(
         QuickRestockDialog(
             business = activeBusiness,
             product = restockItem,
-            onConfirm = { qty, batch, expiry, unitCost, recordExpense, payMethod ->
-                onRestockProduct(restockItem.id, qty, batch, expiry, unitCost, recordExpense, payMethod)
+            vendors = vendors,
+            vendorTransactions = vendorTransactions,
+            onQuickAddVendor = onSaveVendor,
+            onSaveProofImage = onSaveProofImage,
+            onConfirm = { qty, batch, expiry, unitCost, recordExpense, payMethod, vendId, vendName, settlementMode, proofPath ->
+                onRestockProduct(
+                    restockItem.id,
+                    qty,
+                    batch,
+                    expiry,
+                    unitCost,
+                    recordExpense,
+                    payMethod,
+                    vendId,
+                    vendName,
+                    settlementMode,
+                    proofPath
+                )
                 quickRestockTarget = null
                 onClearScanPrompts()
             },
@@ -288,6 +433,24 @@ fun InventoryScreen(
                 quickRestockTarget = null
                 onClearScanPrompts()
             }
+        )
+    }
+
+    returnTargetProduct?.let { target ->
+        StockReturnEditorDialog(
+            business = activeBusiness,
+            products = products,
+            preselectedProduct = target,
+            vendors = vendors,
+            vendorTransactions = vendorTransactions,
+            onQuickAddVendor = onSaveVendor,
+            onSaveProofImage = onSaveProofImage,
+            onSubmit = { prodId, vendId, vendFallback, qty, rate, pct, cargo, reason, notes, proof ->
+                onSubmitStockReturn(prodId, vendId, vendFallback, qty, rate, pct, cargo, reason, notes, proof)
+                returnTargetProduct = null
+                activeSubTab = InventorySubTab.RETURNS
+            },
+            onDismiss = { returnTargetProduct = null }
         )
     }
 
@@ -309,6 +472,7 @@ private fun ProductStockCard(
     product: ProductEntity,
     onEdit: () -> Unit,
     onRestock: () -> Unit,
+    onReturnStock: () -> Unit,
     onDelete: () -> Unit
 ) {
     val isLowStock = product.stockQty <= product.lowStockThreshold
@@ -340,9 +504,9 @@ private fun ProductStockCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = listOf(product.brand, product.category)
+                        text = listOf(product.brand, product.category, product.vendorName.takeIf { it.isNotBlank() }?.let { "Vendor: $it" } ?: "")
                             .filter { it.isNotBlank() }
-                            .joinToString(" • "),
+                            .joinToString(" | "),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -423,6 +587,20 @@ private fun ProductStockCard(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (product.stockQty > 0) {
+                    OutlinedButton(
+                        onClick = onReturnStock,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("product_return_btn_${product.id}")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.AssignmentReturn, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Return", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
                 OutlinedButton(
                     onClick = onRestock,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -491,7 +669,11 @@ private fun ProductEditorDialog(
     business: BusinessEntity,
     existing: ProductEntity?,
     prefilledBarcode: String?,
-    onSave: (ProductEntity, Boolean, String) -> Unit,
+    vendors: List<VendorEntity>,
+    vendorTransactions: List<VendorTransactionEntity>,
+    onQuickAddVendor: (VendorEntity) -> Unit,
+    onSaveProofImage: suspend (String, Uri) -> String?,
+    onSave: (ProductEntity, Boolean, String, VendorPurchaseSettlementMode, String?) -> Unit,
     onDismiss: () -> Unit
 ) {
     val defaultExpiry = remember { System.currentTimeMillis() + TimeUnit.DAYS.toMillis(365) }
@@ -508,6 +690,15 @@ private fun ProductEditorDialog(
 
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var brand by remember { mutableStateOf(existing?.brand ?: "") }
+    var selectedVendorId by remember { mutableStateOf(existing?.vendorId ?: "") }
+    var selectedVendorName by remember { mutableStateOf(existing?.vendorName ?: "") }
+    var vendorSettlementMode by remember {
+        mutableStateOf(
+            if (!existing?.vendorId.isNullOrBlank()) VendorPurchaseSettlementMode.VENDOR_ACCOUNT
+            else VendorPurchaseSettlementMode.NONE
+        )
+    }
+    var purchaseProofPath by remember { mutableStateOf<String?>(null) }
     var category by remember { mutableStateOf(existing?.category ?: categories.firstOrNull() ?: "General") }
     var packSize by remember { mutableStateOf(existing?.packSize ?: "") }
     var barcode by remember { mutableStateOf(existing?.barcode ?: prefilledBarcode ?: "") }
@@ -618,6 +809,8 @@ private fun ProductEditorDialog(
                         businessId = business.id,
                         name = name.trim(),
                         brand = brand.trim(),
+                        vendorId = selectedVendorId,
+                        vendorName = selectedVendorName,
                         category = category,
                         packSize = packSize.trim(),
                         barcode = barcode.trim(),
@@ -631,7 +824,9 @@ private fun ProductEditorDialog(
                         wholesalerPrice = whls,
                         retailPrice = retail
                     )
-                    onSave(entity, recordStockPurchaseExpense, purchasePaymentMethod)
+                    val resolvedSettlement = if (selectedVendorId.isNotBlank()) vendorSettlementMode
+                    else VendorPurchaseSettlementMode.NONE
+                    onSave(entity, recordStockPurchaseExpense, purchasePaymentMethod, resolvedSettlement, purchaseProofPath)
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -673,6 +868,26 @@ private fun ProductEditorDialog(
                 modifier = Modifier.weight(1f)
             )
         }
+
+        VendorPickerSelector(
+            business = business,
+            vendors = vendors,
+            vendorTransactions = vendorTransactions,
+            selectedVendorId = selectedVendorId,
+            selectedVendorName = selectedVendorName,
+            onSelectVendor = { vendor ->
+                selectedVendorId = vendor?.id.orEmpty()
+                selectedVendorName = vendor?.name.orEmpty()
+                vendorSettlementMode = if (vendor != null) {
+                    VendorPurchaseSettlementMode.VENDOR_ACCOUNT
+                } else {
+                    VendorPurchaseSettlementMode.NONE
+                }
+            },
+            onQuickAddVendor = onQuickAddVendor,
+            onSaveProofImage = onSaveProofImage,
+            label = "Supplier / Vendor Account (Optional)"
+        )
 
         Text("Category", style = MaterialTheme.typography.labelLarge)
         Row(
@@ -816,7 +1031,7 @@ private fun ProductEditorDialog(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    if (recordStockPurchaseExpense) {
+                    if (recordStockPurchaseExpense && (selectedVendorId.isBlank() || vendorSettlementMode != VendorPurchaseSettlementMode.VENDOR_ACCOUNT)) {
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -831,6 +1046,28 @@ private fun ProductEditorDialog(
                         }
                     }
                 }
+            }
+
+            val linkedVendor = remember(vendors, selectedVendorId) {
+                vendors.firstOrNull { it.id == selectedVendorId }
+            }
+            if (linkedVendor != null) {
+                val vendorBal = remember(linkedVendor, vendorTransactions) {
+                    VendorLedgerMath.computeVendorBalance(linkedVendor, vendorTransactions)
+                }
+                VendorPurchaseSettlementBox(
+                    currency = currency,
+                    vendorName = linkedVendor.name,
+                    currentBalance = vendorBal,
+                    purchaseTotal = totalAddedCost,
+                    settlementMode = if (vendorSettlementMode == VendorPurchaseSettlementMode.NONE) {
+                        VendorPurchaseSettlementMode.VENDOR_ACCOUNT
+                    } else vendorSettlementMode,
+                    onSettlementModeChange = { vendorSettlementMode = it },
+                    proofImagePath = purchaseProofPath,
+                    onSaveProofImage = onSaveProofImage,
+                    onProofPathChange = { purchaseProofPath = it }
+                )
             }
         }
 
@@ -1117,7 +1354,11 @@ private fun ProductEditorDialog(
 private fun QuickRestockDialog(
     business: BusinessEntity,
     product: ProductEntity,
-    onConfirm: (Int, String, Long, Double?, Boolean, String) -> Unit,
+    vendors: List<VendorEntity>,
+    vendorTransactions: List<VendorTransactionEntity>,
+    onQuickAddVendor: (VendorEntity) -> Unit,
+    onSaveProofImage: suspend (String, Uri) -> String?,
+    onConfirm: (Int, String, Long, Double?, Boolean, String, String?, String?, VendorPurchaseSettlementMode, String?) -> Unit,
     onDismiss: () -> Unit
 ) {
     val currency = business.resolvedCurrency()
@@ -1128,6 +1369,15 @@ private fun QuickRestockDialog(
     var unitCostText by remember {
         mutableStateOf(product.purchasePrice.takeIf { it > 0.0 }?.toString() ?: "")
     }
+    var selectedVendorId by remember { mutableStateOf(product.vendorId) }
+    var selectedVendorName by remember { mutableStateOf(product.vendorName) }
+    var vendorSettlementMode by remember {
+        mutableStateOf(
+            if (product.vendorId.isNotBlank()) VendorPurchaseSettlementMode.VENDOR_ACCOUNT
+            else VendorPurchaseSettlementMode.NONE
+        )
+    }
+    var purchaseProofPath by remember { mutableStateOf<String?>(null) }
     var recordExpense by remember { mutableStateOf(true) }
     var paymentMethod by remember { mutableStateOf(paymentMethods.firstOrNull() ?: PaymentMethod.CASH.label) }
     var batch by remember { mutableStateOf(product.batchNumber) }
@@ -1140,19 +1390,30 @@ private fun QuickRestockDialog(
 
     FormScreenDialog(
         title = "Quick Stock-In",
-        subtitle = "${product.name} • Current stock: ${product.stockQty}",
+        subtitle = "${product.name} | Current stock: ${product.stockQty}",
         onDismiss = onDismiss,
         bottomBar = {
             Button(
                 onClick = {
                     if (parsedQty > 0) {
+                        val resolvedSettlement = if (selectedVendorId.isNotBlank()) {
+                            if (vendorSettlementMode == VendorPurchaseSettlementMode.NONE) {
+                                VendorPurchaseSettlementMode.VENDOR_ACCOUNT
+                            } else vendorSettlementMode
+                        } else {
+                            VendorPurchaseSettlementMode.NONE
+                        }
                         onConfirm(
                             parsedQty,
                             batch.trim(),
                             expiryMillis,
                             unitCostText.toDoubleOrNull()?.takeIf { it > 0.0 },
                             recordExpense,
-                            paymentMethod
+                            paymentMethod,
+                            selectedVendorId,
+                            selectedVendorName,
+                            resolvedSettlement,
+                            purchaseProofPath
                         )
                     }
                 },
@@ -1170,6 +1431,26 @@ private fun QuickRestockDialog(
             }
         }
     ) {
+        VendorPickerSelector(
+            business = business,
+            vendors = vendors,
+            vendorTransactions = vendorTransactions,
+            selectedVendorId = selectedVendorId,
+            selectedVendorName = selectedVendorName,
+            onSelectVendor = { vendor ->
+                selectedVendorId = vendor?.id.orEmpty()
+                selectedVendorName = vendor?.name.orEmpty()
+                vendorSettlementMode = if (vendor != null) {
+                    VendorPurchaseSettlementMode.VENDOR_ACCOUNT
+                } else {
+                    VendorPurchaseSettlementMode.NONE
+                }
+            },
+            onQuickAddVendor = onQuickAddVendor,
+            onSaveProofImage = onSaveProofImage,
+            label = "Purchasing From Vendor"
+        )
+
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = addQty,
@@ -1194,6 +1475,28 @@ private fun QuickRestockDialog(
         }
 
         if (totalRestockCost > 0.0) {
+            val linkedVendor = remember(vendors, selectedVendorId) {
+                vendors.firstOrNull { it.id == selectedVendorId }
+            }
+            if (linkedVendor != null) {
+                val vendorBal = remember(linkedVendor, vendorTransactions) {
+                    VendorLedgerMath.computeVendorBalance(linkedVendor, vendorTransactions)
+                }
+                VendorPurchaseSettlementBox(
+                    currency = currency,
+                    vendorName = linkedVendor.name,
+                    currentBalance = vendorBal,
+                    purchaseTotal = totalRestockCost,
+                    settlementMode = if (vendorSettlementMode == VendorPurchaseSettlementMode.NONE) {
+                        VendorPurchaseSettlementMode.VENDOR_ACCOUNT
+                    } else vendorSettlementMode,
+                    onSettlementModeChange = { vendorSettlementMode = it },
+                    proofImagePath = purchaseProofPath,
+                    onSaveProofImage = onSaveProofImage,
+                    onProofPathChange = { purchaseProofPath = it }
+                )
+            }
+
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
@@ -1209,7 +1512,7 @@ private fun QuickRestockDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Total Purchase Cost ($parsedQty × ${Formatters.formatPkr(parsedUnitCost, currency)})",
+                            text = "Total Purchase Cost ($parsedQty x ${Formatters.formatPkr(parsedUnitCost, currency)})",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f)
@@ -1238,7 +1541,7 @@ private fun QuickRestockDialog(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
-                    if (recordExpense) {
+                    if (recordExpense && (selectedVendorId.isBlank() || vendorSettlementMode != VendorPurchaseSettlementMode.VENDOR_ACCOUNT)) {
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)

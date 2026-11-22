@@ -283,3 +283,130 @@ interface ExpenseDao {
     @Query("DELETE FROM expenses")
     suspend fun deleteAll()
 }
+
+@Dao
+interface VendorDao {
+    @Query("SELECT * FROM vendors WHERE businessId = :businessId AND isDeleted = 0 ORDER BY name ASC")
+    fun observeByBusiness(businessId: String): Flow<List<VendorEntity>>
+
+    @Query("SELECT * FROM vendors WHERE isDeleted = 0 ORDER BY name ASC")
+    fun observeAllActive(): Flow<List<VendorEntity>>
+
+    @Query("SELECT * FROM vendors WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): VendorEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(vendor: VendorEntity)
+
+    @Query(
+        "UPDATE vendors SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = 'PENDING' WHERE id = :id"
+    )
+    suspend fun softDelete(
+        id: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = ""
+    )
+
+    @Query("SELECT * FROM vendors WHERE syncStatus = 'PENDING'")
+    suspend fun getPendingSync(): List<VendorEntity>
+
+    @Query("UPDATE vendors SET syncStatus = 'SYNCED' WHERE id IN (:ids)")
+    suspend fun markSynced(ids: List<String>)
+
+    @Query("SELECT COUNT(*) FROM vendors WHERE syncStatus = 'PENDING'")
+    fun observePendingCount(): Flow<Int>
+
+    @Query("DELETE FROM vendors")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface VendorTransactionDao {
+    @Query("SELECT * FROM vendor_transactions WHERE businessId = :businessId AND isDeleted = 0 ORDER BY transactionDateMillis DESC, updatedAt DESC")
+    fun observeByBusiness(businessId: String): Flow<List<VendorTransactionEntity>>
+
+    @Query("SELECT * FROM vendor_transactions WHERE vendorId = :vendorId AND isDeleted = 0 ORDER BY transactionDateMillis DESC, updatedAt DESC")
+    fun observeByVendor(vendorId: String): Flow<List<VendorTransactionEntity>>
+
+    @Query("SELECT * FROM vendor_transactions WHERE isDeleted = 0 ORDER BY transactionDateMillis DESC")
+    fun observeAllActive(): Flow<List<VendorTransactionEntity>>
+
+    @Query("SELECT * FROM vendor_transactions WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): VendorTransactionEntity?
+
+    @Query("SELECT * FROM vendor_transactions WHERE referenceId = :referenceId AND type = :type AND isDeleted = 0 LIMIT 1")
+    suspend fun findByReferenceAndType(referenceId: String, type: String): VendorTransactionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(transaction: VendorTransactionEntity)
+
+    @Query(
+        "UPDATE vendor_transactions SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = 'PENDING' WHERE id = :id"
+    )
+    suspend fun softDelete(
+        id: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = ""
+    )
+
+    @Query("SELECT * FROM vendor_transactions WHERE syncStatus = 'PENDING'")
+    suspend fun getPendingSync(): List<VendorTransactionEntity>
+
+    @Query("UPDATE vendor_transactions SET syncStatus = 'SYNCED' WHERE id IN (:ids)")
+    suspend fun markSynced(ids: List<String>)
+
+    @Query("SELECT COUNT(*) FROM vendor_transactions WHERE syncStatus = 'PENDING'")
+    fun observePendingCount(): Flow<Int>
+
+    @Query("DELETE FROM vendor_transactions")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface StockReturnDao {
+    @Query("SELECT * FROM stock_returns WHERE businessId = :businessId AND isDeleted = 0 ORDER BY createdAt DESC")
+    fun observeByBusiness(businessId: String): Flow<List<StockReturnEntity>>
+
+    @Query("SELECT * FROM stock_returns WHERE isDeleted = 0 ORDER BY createdAt DESC")
+    fun observeAllActive(): Flow<List<StockReturnEntity>>
+
+    @Query("SELECT * FROM stock_returns WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): StockReturnEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(stockReturn: StockReturnEntity)
+
+    @Query(
+        "UPDATE stock_returns SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = 'PENDING' WHERE id = :id"
+    )
+    suspend fun softDelete(
+        id: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = ""
+    )
+
+    @Query("SELECT * FROM stock_returns WHERE syncStatus = 'PENDING'")
+    suspend fun getPendingSync(): List<StockReturnEntity>
+
+    @Query("UPDATE stock_returns SET syncStatus = 'SYNCED' WHERE id IN (:ids)")
+    suspend fun markSynced(ids: List<String>)
+
+    @Query("SELECT COUNT(*) FROM stock_returns WHERE syncStatus = 'PENDING'")
+    fun observePendingCount(): Flow<Int>
+
+    @Query("DELETE FROM stock_returns")
+    suspend fun deleteAll()
+}
+

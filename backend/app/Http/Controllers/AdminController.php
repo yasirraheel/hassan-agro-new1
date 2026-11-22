@@ -7,6 +7,7 @@ use App\Services\AuditLogService;
 use App\Services\ProfitLossService;
 use App\Services\RbacService;
 use App\Services\SmtpOtpService;
+use App\Services\VendorLedgerService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,7 +25,8 @@ class AdminController extends Controller
         private readonly ProfitLossService $pl,
         private readonly SmtpOtpService $smtpOtp,
         private readonly AppClientAuthService $appAuth,
-        private readonly AuditLogService $audit
+        private readonly AuditLogService $audit,
+        private readonly VendorLedgerService $vendorLedger
     ) {
     }
 
@@ -2454,5 +2456,500 @@ class AdminController extends Controller
             }
             fclose($out);
         }, 'business-manager-audit-log-' . date('Y-m-d') . '.csv', ['Content-Type' => 'text/csv']);
+    }
+
+    // ---------- Vendors, Vendor Balances & Supplier Stock Returns ----------
+
+    private function storeProofUpload(Request $request, string $fieldName): ?string
+    {
+        if (!$request->hasFile($fieldName)) {
+            return null;
+        }
+        $file = $request->file($fieldName);
+        if (!$file || !$file->isValid()) {
+            return null;
+        }
+        $ext = strtolower((string) $file->getClientOriginalExtension());
+        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'pdf'], true)) {
+            $ext = 'jpg';
+        }
+        $dir = public_path('uploads/proofs');
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        $filename = 'proof_' . date('Ymd_His') . '_' . Str::random(8) . '.' . $ext;
+        $file->move($dir, $filename);
+        return '/uploads/proofs/' . $filename;
+    }
+
+    public function vendors(Request $request): View
+    {
+        $this->vendorLedger->ensureTablesExist();
+        $this->audit->ensureTablesExist();
+
+        $businesses = $this->activeBusinesses();
+        $bizMap = $businesses->keyBy('id');
+        $selectedBizId = $this->selectedBusinessId($request);
+        $activeTheme = $this->activeTheme($request, $businesses);
+
+        $tab = strtolower(trim((string) $request->query('tab', 'vendors')));
+        if (!in_array($tab, ['vendors', 'returns'], true)) {
+            $tab = 'vendors';
+        }
+        $search = trim((string) $request->query('q', ''));
+        $returnStatus = strtoupper(trim((string) $request->query('status', 'ALL')));
+
+        $vendorQuery = DB::table('vendors')->where('is_deleted', false);
+        if ($selectedBizId !== '') {
+            $vendorQuery->where('business_id', $selectedBizId);
+        }
+        if ($search !== '' && $tab === 'vendors') {
+            $vendorQuery->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('company_name', 'like', "%{$search}%")
+                    ->orWhere('phone', 'like', "%{$search}%");
+            });
+        }
+        $vendors = $vendorQuery->orderBy('name')->get();
+
+        $balanceMap = $this->vendorLedger->computeVendorBalanceMap($selectedBizId !== '' ? $selectedBizId : null);
+        $pendingMap = $this->vendorLedger->computePendingReturnMap($selectedBizId !== '' ? $selectedBizId : null);
+
+        $totalAdvance = 0.0;
+        $totalPayable = 0.0;
+        foreach ($vendors as $v) {
+            $bal = (float) ($balanceMap[$v->id] ?? (float) $v->opening_balance);
+            $v->live_balance = $bal;
+            $v->pending_returns = (float) ($pendingMap[$v->id] ?? 0.0);
+            if ($bal > 0) {
+                $totalAdvance += $bal;
+            } elseif ($bal < 0) {
+                $totalPayable += abs($bal);
+            }
+        }
+
+        $txQuery = DB::table('vendor_transactions')->where('is_deleted', false);
+        if ($selectedBizId !== '') {
+            $txQuery->where('business_id', $selectedBizId);
+        }
+        $vendorTransactions = $txQuery->orderByDesc('transaction_date_millis')->limit(400)->get();
+        $transactionsByVendor = $vendorTransactions->groupBy('vendor_id');
+
+        $retQuery = DB::table('stock_returns')->where('is_deleted', false);
+        if ($selectedBizId !== '') {
+            $retQuery->where('business_id', $selectedBizId);
+        }
+        if ($returnStatus !== '' && $returnStatus !== 'ALL') {
+            $retQuery->where('status', $returnStatus);
+        }
+        if ($search !== '' && $tab === 'returns') {
+            $retQuery->where(function ($q) use ($search) {
+                $q->where('product_name', 'like', "%{$search}%")
+                    ->orWhere('vendor_name', 'like', "%{$search}%")
+                    ->orWhere('reason', 'like', "%{$search}%");
+            });
+        }
+        $stockReturns = $retQuery->orderByDesc('created_at_ms')->limit(300)->get();
+
+        // KPI counts across selected business (unfiltered by status)
+        $allReturnsQuery = DB::table('stock_returns')->where('is_deleted', false);
+        if ($selectedBizId !== '') {
+            $allReturnsQuery->where('business_id', $selectedBizId);
+        }
+        $allReturns = $allReturnsQuery->get(['status', 'quantity', 'net_refund_amount']);
+        $pendingReturnCount = $allReturns->where('status', 'PENDING')->count();
+        $pendingReturnUnits = (int) $allReturns->where('status', 'PENDING')->sum('quantity');
+        $pendingReturnTotal = (float) $allReturns->where('status', 'PENDING')->sum('net_refund_amount');
+        $approvedReturnTotal = (float) $allReturns->where('status', 'APPROVED')->sum('net_refund_amount');
+
+        $productsQuery = DB::table('products')->where('is_deleted', false);
+        if ($selectedBizId !== '') {
+            $productsQuery->where('business_id', $selectedBizId);
+        }
+        $products = $productsQuery->orderBy('name')->get([
+            'id', 'business_id', 'name', 'stock_qty', 'purchase_price', 'vendor_id', 'vendor_name'
+        ]);
+
+        return view('admin.vendors', compact(
+            'businesses', 'bizMap', 'selectedBizId', 'activeTheme',
+            'tab', 'search', 'returnStatus',
+            'vendors', 'transactionsByVendor', 'stockReturns', 'products',
+            'totalAdvance', 'totalPayable', 'pendingReturnCount', 'pendingReturnUnits',
+            'pendingReturnTotal', 'approvedReturnTotal'
+        ));
+    }
+
+    public function storeVendor(Request $request): RedirectResponse
+    {
+        $this->vendorLedger->ensureTablesExist();
+        $data = $request->validate([
+            'business_id' => ['required', 'string', 'max:64'],
+            'name' => ['required', 'string', 'max:200'],
+            'company_name' => ['nullable', 'string', 'max:200'],
+            'phone' => ['nullable', 'string', 'max:64'],
+            'email' => ['nullable', 'email', 'max:191'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'opening_amount' => ['nullable', 'numeric', 'min:0'],
+            'opening_type' => ['nullable', 'in:advance,payable'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'opening_proof' => ['nullable', 'file', 'max:6144'],
+        ]);
+
+        $rawAmt = abs((float) ($data['opening_amount'] ?? 0));
+        $openingSigned = (($data['opening_type'] ?? 'advance') === 'payable') ? -$rawAmt : $rawAmt;
+        $proofPath = $this->storeProofUpload($request, 'opening_proof');
+        $now = $this->vendorLedger->nowMs();
+        $id = (string) Str::uuid();
+        $actor = $this->audit->actorFromAdminSession($request);
+
+        $row = [
+            'id' => $id,
+            'business_id' => trim((string) $data['business_id']),
+            'name' => trim((string) $data['name']),
+            'company_name' => trim((string) ($data['company_name'] ?? '')),
+            'phone' => trim((string) ($data['phone'] ?? '')),
+            'email' => trim((string) ($data['email'] ?? '')),
+            'address' => trim((string) ($data['address'] ?? '')),
+            'opening_balance' => round($openingSigned, 2),
+            'opening_proof_path' => $proofPath,
+            'notes' => trim((string) ($data['notes'] ?? '')),
+            'performed_by_id' => (string) ($actor['id'] ?? ''),
+            'performed_by_name' => (string) ($actor['name'] ?? 'Admin'),
+            'created_at_ms' => $now,
+            'updated_at_ms' => $now,
+            'server_modified_at_ms' => $now,
+            'is_deleted' => false,
+        ];
+
+        DB::table('vendors')->insert($row);
+        $this->audit->record(
+            $actor,
+            'CREATE',
+            'vendor',
+            $id,
+            $row['name'],
+            $row['business_id'],
+            null,
+            null,
+            $row,
+            "Created vendor account {$row['name']} (Opening: " . number_format($openingSigned, 0) . ")"
+        );
+
+        return redirect()->route('admin.vendors', ['tab' => 'vendors', 'business_id' => $this->selectedBusinessId($request) ?: null])
+            ->with('success', "Vendor account '{$row['name']}' created.");
+    }
+
+    public function updateVendor(Request $request, string $id): RedirectResponse
+    {
+        $this->vendorLedger->ensureTablesExist();
+        $existing = DB::table('vendors')->where('id', $id)->where('is_deleted', false)->first();
+        if (!$existing) {
+            return back()->with('error', 'Vendor not found.');
+        }
+
+        $data = $request->validate([
+            'business_id' => ['required', 'string', 'max:64'],
+            'name' => ['required', 'string', 'max:200'],
+            'company_name' => ['nullable', 'string', 'max:200'],
+            'phone' => ['nullable', 'string', 'max:64'],
+            'email' => ['nullable', 'email', 'max:191'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'opening_amount' => ['nullable', 'numeric', 'min:0'],
+            'opening_type' => ['nullable', 'in:advance,payable'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'opening_proof' => ['nullable', 'file', 'max:6144'],
+        ]);
+
+        $rawAmt = abs((float) ($data['opening_amount'] ?? 0));
+        $openingSigned = (($data['opening_type'] ?? 'advance') === 'payable') ? -$rawAmt : $rawAmt;
+        $proofPath = $this->storeProofUpload($request, 'opening_proof') ?: $existing->opening_proof_path;
+        $now = $this->vendorLedger->nowMs();
+        $actor = $this->audit->actorFromAdminSession($request);
+
+        $update = [
+            'business_id' => trim((string) $data['business_id']),
+            'name' => trim((string) $data['name']),
+            'company_name' => trim((string) ($data['company_name'] ?? '')),
+            'phone' => trim((string) ($data['phone'] ?? '')),
+            'email' => trim((string) ($data['email'] ?? '')),
+            'address' => trim((string) ($data['address'] ?? '')),
+            'opening_balance' => round($openingSigned, 2),
+            'opening_proof_path' => $proofPath,
+            'notes' => trim((string) ($data['notes'] ?? '')),
+            'performed_by_id' => (string) ($actor['id'] ?? ''),
+            'performed_by_name' => (string) ($actor['name'] ?? 'Admin'),
+            'updated_at_ms' => $now,
+            'server_modified_at_ms' => $now,
+        ];
+
+        DB::table('vendors')->where('id', $id)->update($update);
+        $after = DB::table('vendors')->where('id', $id)->first();
+        $this->audit->record(
+            $actor,
+            'UPDATE',
+            'vendor',
+            $id,
+            $update['name'],
+            $update['business_id'],
+            null,
+            $existing,
+            $after,
+            "Updated vendor account {$update['name']}"
+        );
+
+        return back()->with('success', "Vendor '{$update['name']}' updated.");
+    }
+
+    public function deleteVendor(Request $request, string $id): RedirectResponse
+    {
+        $this->vendorLedger->ensureTablesExist();
+        $existing = DB::table('vendors')->where('id', $id)->where('is_deleted', false)->first();
+        if (!$existing) {
+            return back()->with('error', 'Vendor not found.');
+        }
+
+        $now = $this->vendorLedger->nowMs();
+        $actor = $this->audit->actorFromAdminSession($request);
+
+        DB::table('vendors')->where('id', $id)->update([
+            'is_deleted' => true,
+            'performed_by_id' => (string) ($actor['id'] ?? ''),
+            'performed_by_name' => (string) ($actor['name'] ?? 'Admin'),
+            'updated_at_ms' => $now,
+            'server_modified_at_ms' => $now,
+        ]);
+
+        $this->audit->record(
+            $actor,
+            'DELETE',
+            'vendor',
+            $id,
+            (string) $existing->name,
+            (string) $existing->business_id,
+            null,
+            $existing,
+            null,
+            "Deleted vendor account {$existing->name}"
+        );
+
+        return back()->with('success', "Vendor '{$existing->name}' moved to Recycle Bin.");
+    }
+
+    public function storeVendorPayment(Request $request, string $id): RedirectResponse
+    {
+        $this->vendorLedger->ensureTablesExist();
+        $vendor = DB::table('vendors')->where('id', $id)->where('is_deleted', false)->first();
+        if (!$vendor) {
+            return back()->with('error', 'Vendor not found.');
+        }
+
+        $data = $request->validate([
+            'amount' => ['required', 'numeric', 'min:1'],
+            'payment_method' => ['required', 'string', 'max:80'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'proof' => ['nullable', 'file', 'max:6144'],
+        ]);
+
+        $amount = round((float) $data['amount'], 2);
+        $proofPath = $this->storeProofUpload($request, 'proof');
+        $now = $this->vendorLedger->nowMs();
+        $txId = (string) Str::uuid();
+        $actor = $this->audit->actorFromAdminSession($request);
+
+        $row = [
+            'id' => $txId,
+            'business_id' => (string) $vendor->business_id,
+            'vendor_id' => (string) $vendor->id,
+            'vendor_name' => (string) $vendor->name,
+            'type' => 'VENDOR_PAYMENT',
+            'amount' => $amount,
+            'signed_amount' => $amount,
+            'payment_method' => trim((string) $data['payment_method']),
+            'reference_id' => '',
+            'reference_label' => 'Advance / Balance Deposit',
+            'notes' => trim((string) ($data['notes'] ?? '')),
+            'proof_path' => $proofPath,
+            'performed_by_id' => (string) ($actor['id'] ?? ''),
+            'performed_by_name' => (string) ($actor['name'] ?? 'Admin'),
+            'transaction_date_millis' => $now,
+            'updated_at_ms' => $now,
+            'server_modified_at_ms' => $now,
+            'is_deleted' => false,
+        ];
+
+        DB::table('vendor_transactions')->insert($row);
+        $this->audit->record(
+            $actor,
+            'PAYMENT',
+            'vendor_transaction',
+            $txId,
+            "{$vendor->name} (+Rs. " . number_format($amount, 0) . ")",
+            (string) $vendor->business_id,
+            null,
+            null,
+            $row,
+            "Recorded payment of Rs. " . number_format($amount, 0) . " to {$vendor->name} ({$row['payment_method']})"
+        );
+
+        return back()->with('success', "Recorded payment of Rs. " . number_format($amount, 0) . " for {$vendor->name}.");
+    }
+
+    public function storeStockReturn(Request $request): RedirectResponse
+    {
+        $this->vendorLedger->ensureTablesExist();
+        $data = $request->validate([
+            'product_id' => ['required', 'string', 'max:64'],
+            'vendor_id' => ['nullable', 'string', 'max:64'],
+            'quantity' => ['required', 'integer', 'min:1'],
+            'unit_rate' => ['required', 'numeric', 'min:0.01'],
+            'deduction_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'cargo_charges' => ['nullable', 'numeric', 'min:0'],
+            'reason' => ['nullable', 'string', 'max:255'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'proof' => ['nullable', 'file', 'max:6144'],
+        ]);
+
+        $proofPath = $this->storeProofUpload($request, 'proof');
+        $actor = $this->audit->actorFromAdminSession($request);
+
+        $result = DB::transaction(function () use ($data, $proofPath, $actor) {
+            $product = DB::table('products')->where('id', $data['product_id'])->where('is_deleted', false)->first();
+            if (!$product) {
+                return ['ok' => false, 'message' => 'Product not found.'];
+            }
+            $qty = (int) $data['quantity'];
+            if ($qty > (int) $product->stock_qty) {
+                return ['ok' => false, 'message' => "Cannot return {$qty} units; only {$product->stock_qty} units in stock."];
+            }
+
+            $vendorId = trim((string) ($data['vendor_id'] ?? $product->vendor_id ?? ''));
+            $vendorName = trim((string) ($product->vendor_name ?? ''));
+            if ($vendorId !== '') {
+                $vendor = DB::table('vendors')->where('id', $vendorId)->where('is_deleted', false)->first();
+                if ($vendor) {
+                    $vendorName = (string) $vendor->name;
+                }
+            }
+
+            $calc = $this->vendorLedger->calculateStockReturn(
+                $qty,
+                (float) $data['unit_rate'],
+                (float) ($data['deduction_percent'] ?? 0),
+                (float) ($data['cargo_charges'] ?? 0)
+            );
+            $now = $this->vendorLedger->nowMs();
+            $returnId = (string) Str::uuid();
+
+            DB::table('products')->where('id', $product->id)->update([
+                'stock_qty' => (int) $product->stock_qty - $qty,
+                'performed_by_id' => (string) ($actor['id'] ?? ''),
+                'performed_by_name' => (string) ($actor['name'] ?? 'Admin'),
+                'updated_at_ms' => $now,
+                'server_modified_at_ms' => $now,
+            ]);
+
+            $returnRow = [
+                'id' => $returnId,
+                'business_id' => (string) $product->business_id,
+                'product_id' => (string) $product->id,
+                'product_name' => (string) $product->name,
+                'vendor_id' => $vendorId,
+                'vendor_name' => $vendorName,
+                'quantity' => $qty,
+                'unit_rate' => round((float) $data['unit_rate'], 2),
+                'gross_amount' => $calc['gross'],
+                'deduction_percent' => $calc['deduction_percent'],
+                'deduction_amount' => $calc['deduction_amount'],
+                'cargo_charges' => $calc['cargo_charges'],
+                'net_refund_amount' => $calc['net_refund'],
+                'status' => 'PENDING',
+                'settlement_mode' => 'NONE',
+                'refund_payment_method' => '',
+                'reason' => trim((string) ($data['reason'] ?? '')),
+                'notes' => trim((string) ($data['notes'] ?? '')),
+                'proof_path' => $proofPath,
+                'settlement_proof_path' => null,
+                'performed_by_id' => (string) ($actor['id'] ?? ''),
+                'performed_by_name' => (string) ($actor['name'] ?? 'Admin'),
+                'approved_by_id' => '',
+                'approved_by_name' => '',
+                'approved_at_ms' => 0,
+                'created_at_ms' => $now,
+                'updated_at_ms' => $now,
+                'server_modified_at_ms' => $now,
+                'is_deleted' => false,
+            ];
+            DB::table('stock_returns')->insert($returnRow);
+
+            $this->audit->record(
+                $actor,
+                'RETURN',
+                'stock_return',
+                $returnId,
+                "{$product->name} ({$qty} units)",
+                (string) $product->business_id,
+                null,
+                null,
+                $returnRow,
+                "Submitted stock return of {$qty} units of {$product->name} (Net Refund: Rs. " . number_format($calc['net_refund'], 0) . ", Pending Approval)"
+            );
+
+            return [
+                'ok' => true,
+                'message' => "Return submitted for {$qty} units of {$product->name} (Pending company approval: Rs. " . number_format($calc['net_refund'], 0) . ").",
+            ];
+        });
+
+        $routeParams = ['tab' => 'returns', 'business_id' => $this->selectedBusinessId($request) ?: null];
+        if (!$result['ok']) {
+            return redirect()->route('admin.vendors', $routeParams)->with('error', $result['message']);
+        }
+        return redirect()->route('admin.vendors', $routeParams)->with('success', $result['message']);
+    }
+
+    public function approveStockReturn(Request $request, string $id): RedirectResponse
+    {
+        $data = $request->validate([
+            'settlement_mode' => ['required', 'in:VENDOR_CREDIT,DIRECT_REFUND'],
+            'refund_payment_method' => ['nullable', 'string', 'max:80'],
+            'settlement_notes' => ['nullable', 'string', 'max:1000'],
+            'settlement_proof' => ['nullable', 'file', 'max:6144'],
+        ]);
+
+        $proofPath = $this->storeProofUpload($request, 'settlement_proof');
+        $actor = $this->audit->actorFromAdminSession($request);
+
+        $result = $this->vendorLedger->approveStockReturn(
+            $id,
+            (string) $data['settlement_mode'],
+            (string) ($data['refund_payment_method'] ?? 'Cash'),
+            (string) ($data['settlement_notes'] ?? ''),
+            $proofPath,
+            $actor
+        );
+
+        if (!$result['ok']) {
+            return back()->with('error', $result['message']);
+        }
+        return back()->with('success', $result['message']);
+    }
+
+    public function rejectStockReturn(Request $request, string $id): RedirectResponse
+    {
+        $data = $request->validate([
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $actor = $this->audit->actorFromAdminSession($request);
+        $result = $this->vendorLedger->rejectStockReturn(
+            $id,
+            (string) ($data['reason'] ?? ''),
+            $actor
+        );
+
+        if (!$result['ok']) {
+            return back()->with('error', $result['message']);
+        }
+        return back()->with('success', $result['message']);
     }
 }

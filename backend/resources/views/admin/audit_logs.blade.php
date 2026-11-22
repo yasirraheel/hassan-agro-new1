@@ -6,9 +6,9 @@
 @php
     $actionBadgeClass = function (string $action): string {
         return match (strtoupper($action)) {
-            'CREATE', 'REGISTER' => 'badge-green',
+            'CREATE', 'REGISTER', 'APPROVE' => 'badge-green',
             'UPDATE', 'STOCK_ADJUST' => 'badge-blue',
-            'DELETE', 'REVOKE' => 'badge-red',
+            'DELETE', 'REVOKE', 'REJECT' => 'badge-red',
             'RESTORE', 'VERIFY' => 'badge-primary',
             'RETURN', 'TOGGLE' => 'badge-amber',
             'PAYMENT' => 'badge-green',
@@ -19,6 +19,9 @@
     $entityLabels = [
         'business' => 'Business',
         'product' => 'Product',
+        'vendor' => 'Vendor Account',
+        'vendor_transaction' => 'Vendor Ledger',
+        'stock_return' => 'Stock Return',
         'customer' => 'Customer',
         'invoice' => 'Invoice / Sale',
         'expense' => 'Expense',
@@ -93,7 +96,7 @@
             <div style="width:155px;">
                 <select name="action" class="input">
                     <option value="ALL" {{ $actionFilter === 'ALL' ? 'selected' : '' }}>All Actions</option>
-                    @foreach(['CREATE', 'UPDATE', 'DELETE', 'RESTORE', 'PAYMENT', 'RETURN', 'STOCK_ADJUST', 'VERIFY', 'TOGGLE', 'LOGIN', 'REGISTER', 'REVOKE'] as $act)
+                    @foreach(['CREATE', 'UPDATE', 'DELETE', 'RESTORE', 'PAYMENT', 'RETURN', 'APPROVE', 'REJECT', 'STOCK_ADJUST', 'VERIFY', 'TOGGLE', 'LOGIN', 'REGISTER', 'REVOKE'] as $act)
                         <option value="{{ $act }}" {{ $actionFilter === $act ? 'selected' : '' }}>{{ $act }}</option>
                     @endforeach
                 </select>

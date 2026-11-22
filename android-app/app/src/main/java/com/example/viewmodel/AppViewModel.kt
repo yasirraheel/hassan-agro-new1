@@ -22,8 +22,13 @@ import com.example.data.local.PricingTier
 import com.example.data.local.ExpenseCategory
 import com.example.data.local.ProductEntity
 import com.example.data.local.ServerSyncConfig
+import com.example.data.local.StockReturnEntity
+import com.example.data.local.StockReturnSettlementMode
 import com.example.data.local.TaxPreset
 import com.example.data.local.ThemeAppearanceMode
+import com.example.data.local.VendorEntity
+import com.example.data.local.VendorPurchaseSettlementMode
+import com.example.data.local.VendorTransactionEntity
 import com.example.data.remote.CustomServerClientFactory
 import com.example.data.remote.TeamPermissionItemDto
 import com.example.data.remote.TeamRoleDto
@@ -256,6 +261,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val invoices: StateFlow<List<InvoiceWithItems>> = activeBusiness
         .flatMapLatest { repository.observeInvoices(it.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val vendors: StateFlow<List<VendorEntity>> = activeBusiness
+        .flatMapLatest { repository.observeVendors(it.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val vendorTransactions: StateFlow<List<VendorTransactionEntity>> = activeBusiness
+        .flatMapLatest { repository.observeVendorTransactions(it.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val stockReturns: StateFlow<List<StockReturnEntity>> = activeBusiness
+        .flatMapLatest { repository.observeStockReturns(it.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val expenses: StateFlow<List<ExpenseEntity>> = activeBusiness
@@ -763,7 +780,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun saveProduct(
         product: ProductEntity,
         recordStockPurchaseExpense: Boolean = false,
-        purchasePaymentMethod: String = PaymentMethod.CASH.label
+        purchasePaymentMethod: String = PaymentMethod.CASH.label,
+        vendorSettlementMode: VendorPurchaseSettlementMode = VendorPurchaseSettlementMode.NONE,
+        purchaseProofPath: String? = null
     ) {
         viewModelScope.launch {
             val business = activeBusiness.value
@@ -805,21 +824,52 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 performedById = actor.userId,
                 performedByName = actor.userName
             )
+            val currency = business.resolvedCurrency()
             val totalPurchaseCost = addedQty * enriched.purchasePrice
+            val effectiveSettlement = if (enriched.vendorId.isNotBlank() && totalPurchaseCost > 0.0) {
+                vendorSettlementMode
+            } else {
+                VendorPurchaseSettlementMode.NONE
+            }
+            if (effectiveSettlement != VendorPurchaseSettlementMode.NONE) {
+                repository.recordVendorStockPurchase(
+                    businessId = business.id,
+                    vendorId = enriched.vendorId,
+                    productId = enriched.id,
+                    productName = enriched.name,
+                    quantity = addedQty,
+                    unitCost = enriched.purchasePrice,
+                    settlementMode = effectiveSettlement,
+                    paymentMethod = purchasePaymentMethod,
+                    notes = "$addedQty units x ${Formatters.formatPkr(enriched.purchasePrice, currency)}",
+                    proofImagePath = purchaseProofPath,
+                    performedById = actor.userId,
+                    performedByName = actor.userName
+                )
+            }
             if (recordStockPurchaseExpense && totalPurchaseCost > 0.0) {
-                val currency = business.resolvedCurrency()
+                val resolvedExpenseMethod = if (effectiveSettlement == VendorPurchaseSettlementMode.VENDOR_ACCOUNT) {
+                    "Vendor Account"
+                } else {
+                    purchasePaymentMethod.ifBlank { PaymentMethod.CASH.label }
+                }
                 val stockExpense = ExpenseEntity(
                     businessId = business.id,
                     title = "Stock Purchase: ${enriched.name}",
                     category = ExpenseCategory.STOCK_PURCHASE.label,
                     amount = totalPurchaseCost,
-                    paymentMethod = purchasePaymentMethod.ifBlank { PaymentMethod.CASH.label },
-                    payee = enriched.brand.trim(),
-                    notes = "$addedQty units × ${Formatters.formatPkr(enriched.purchasePrice, currency)}",
+                    paymentMethod = resolvedExpenseMethod,
+                    payee = enriched.vendorName.ifBlank { enriched.brand }.trim(),
+                    notes = "$addedQty units x ${Formatters.formatPkr(enriched.purchasePrice, currency)}" +
+                        if (effectiveSettlement == VendorPurchaseSettlementMode.VENDOR_ACCOUNT) " (Settled via Vendor Balance)" else "",
+                    proofImagePath = purchaseProofPath,
                     expenseDateMillis = System.currentTimeMillis()
                 )
                 repository.saveExpense(stockExpense, actor.userId, actor.userName)
-                emitMessage("Saved ${enriched.name} & logged ${Formatters.formatPkr(totalPurchaseCost, currency)} stock purchase")
+                val vendorNote = if (effectiveSettlement == VendorPurchaseSettlementMode.VENDOR_ACCOUNT) " & deducted from vendor balance" else ""
+                emitMessage("Saved ${enriched.name}, logged ${Formatters.formatPkr(totalPurchaseCost, currency)} purchase$vendorNote")
+            } else if (effectiveSettlement == VendorPurchaseSettlementMode.VENDOR_ACCOUNT) {
+                emitMessage("Saved ${enriched.name} & deducted ${Formatters.formatPkr(totalPurchaseCost, currency)} from ${enriched.vendorName}")
             } else {
                 emitMessage("Saved ${enriched.name}")
             }
@@ -834,7 +884,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         newExpiryMillis: Long,
         updatedPurchasePrice: Double? = null,
         recordStockPurchaseExpense: Boolean = false,
-        purchasePaymentMethod: String = PaymentMethod.CASH.label
+        purchasePaymentMethod: String = PaymentMethod.CASH.label,
+        vendorId: String? = null,
+        vendorName: String? = null,
+        vendorSettlementMode: VendorPurchaseSettlementMode = VendorPurchaseSettlementMode.NONE,
+        purchaseProofPath: String? = null
     ) {
         viewModelScope.launch {
             val business = activeBusiness.value
@@ -846,24 +900,58 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 newExpiryMillis = newExpiryMillis,
                 performedById = actor.userId,
                 performedByName = actor.userName,
-                updatedPurchasePrice = updatedPurchasePrice
+                updatedPurchasePrice = updatedPurchasePrice,
+                vendorId = vendorId,
+                vendorName = vendorName
             )
+            val currency = business.resolvedCurrency()
             val unitCost = updatedPurchasePrice?.takeIf { it > 0.0 } ?: updated?.purchasePrice ?: 0.0
             val totalPurchaseCost = addQty.coerceAtLeast(0) * unitCost
+            val effectiveVendorId = updated?.vendorId.orEmpty()
+            val effectiveSettlement = if (updated != null && effectiveVendorId.isNotBlank() && totalPurchaseCost > 0.0) {
+                vendorSettlementMode
+            } else {
+                VendorPurchaseSettlementMode.NONE
+            }
+            if (updated != null && effectiveSettlement != VendorPurchaseSettlementMode.NONE) {
+                repository.recordVendorStockPurchase(
+                    businessId = business.id,
+                    vendorId = effectiveVendorId,
+                    productId = updated.id,
+                    productName = updated.name,
+                    quantity = addQty,
+                    unitCost = unitCost,
+                    settlementMode = effectiveSettlement,
+                    paymentMethod = purchasePaymentMethod,
+                    notes = "+$addQty units x ${Formatters.formatPkr(unitCost, currency)}",
+                    proofImagePath = purchaseProofPath,
+                    performedById = actor.userId,
+                    performedByName = actor.userName
+                )
+            }
             if (recordStockPurchaseExpense && updated != null && totalPurchaseCost > 0.0) {
-                val currency = business.resolvedCurrency()
+                val resolvedExpenseMethod = if (effectiveSettlement == VendorPurchaseSettlementMode.VENDOR_ACCOUNT) {
+                    "Vendor Account"
+                } else {
+                    purchasePaymentMethod.ifBlank { PaymentMethod.CASH.label }
+                }
                 val stockExpense = ExpenseEntity(
                     businessId = business.id,
                     title = "Restock: ${updated.name}",
                     category = ExpenseCategory.STOCK_PURCHASE.label,
                     amount = totalPurchaseCost,
-                    paymentMethod = purchasePaymentMethod.ifBlank { PaymentMethod.CASH.label },
-                    payee = updated.brand.trim(),
-                    notes = "+$addQty units × ${Formatters.formatPkr(unitCost, currency)}",
+                    paymentMethod = resolvedExpenseMethod,
+                    payee = updated.vendorName.ifBlank { updated.brand }.trim(),
+                    notes = "+$addQty units x ${Formatters.formatPkr(unitCost, currency)}" +
+                        if (effectiveSettlement == VendorPurchaseSettlementMode.VENDOR_ACCOUNT) " (Settled via Vendor Balance)" else "",
+                    proofImagePath = purchaseProofPath,
                     expenseDateMillis = System.currentTimeMillis()
                 )
                 repository.saveExpense(stockExpense, actor.userId, actor.userName)
-                emitMessage("Restocked +$addQty units & logged ${Formatters.formatPkr(totalPurchaseCost, currency)}")
+                val vendorNote = if (effectiveSettlement == VendorPurchaseSettlementMode.VENDOR_ACCOUNT) " & deducted from vendor balance" else ""
+                emitMessage("Restocked +$addQty units, logged ${Formatters.formatPkr(totalPurchaseCost, currency)}$vendorNote")
+            } else if (updated != null && effectiveSettlement == VendorPurchaseSettlementMode.VENDOR_ACCOUNT) {
+                emitMessage("Restocked +$addQty units & deducted ${Formatters.formatPkr(totalPurchaseCost, currency)} from ${updated.vendorName}")
             } else {
                 emitMessage("Added $addQty units to stock")
             }
@@ -882,6 +970,164 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun findProductByBarcode(barcode: String): ProductEntity? {
         return repository.findProductByBarcode(activeBusiness.value.id, barcode)
+    }
+
+    // --- Vendors, Vendor Account Balances & Supplier Stock Returns ---
+
+    fun saveVendor(vendor: VendorEntity) {
+        viewModelScope.launch {
+            val bizId = activeBusiness.value.id
+            val actor = authSession.value
+            repository.saveVendor(
+                vendor = vendor.copy(businessId = bizId),
+                performedById = actor.userId,
+                performedByName = actor.userName
+            )
+            emitMessage("Saved vendor: ${vendor.name}")
+            triggerAutoSyncIfEnabled()
+        }
+    }
+
+    fun deleteVendor(vendorId: String) {
+        viewModelScope.launch {
+            val actor = authSession.value
+            repository.deleteVendor(vendorId, actor.userId, actor.userName)
+            emitMessage("Vendor removed")
+            triggerAutoSyncIfEnabled()
+        }
+    }
+
+    fun recordVendorPayment(
+        vendorId: String,
+        amount: Double,
+        paymentMethod: String,
+        notes: String,
+        proofImagePath: String?
+    ) {
+        viewModelScope.launch {
+            val business = activeBusiness.value
+            val actor = authSession.value
+            val tx = repository.recordVendorPayment(
+                businessId = business.id,
+                vendorId = vendorId,
+                amount = amount,
+                paymentMethod = paymentMethod,
+                notes = notes,
+                proofImagePath = proofImagePath,
+                performedById = actor.userId,
+                performedByName = actor.userName
+            )
+            if (tx != null) {
+                val currency = business.resolvedCurrency()
+                emitMessage("Added ${Formatters.formatPkr(tx.amount, currency)} to ${tx.vendorName} account")
+                triggerAutoSyncIfEnabled()
+            } else {
+                emitMessage("Enter a valid payment amount")
+            }
+        }
+    }
+
+    fun submitStockReturn(
+        productId: String,
+        vendorId: String,
+        vendorNameFallback: String,
+        quantity: Int,
+        unitRate: Double,
+        deductionPercent: Double,
+        cargoCharges: Double,
+        reason: String,
+        notes: String,
+        proofImagePath: String?
+    ) {
+        viewModelScope.launch {
+            val business = activeBusiness.value
+            val actor = authSession.value
+            val result = repository.submitStockReturn(
+                businessId = business.id,
+                productId = productId,
+                vendorId = vendorId,
+                vendorNameFallback = vendorNameFallback,
+                quantity = quantity,
+                unitRate = unitRate,
+                deductionPercent = deductionPercent,
+                cargoCharges = cargoCharges,
+                reason = reason,
+                notes = notes,
+                proofImagePath = proofImagePath,
+                performedById = actor.userId,
+                performedByName = actor.userName
+            )
+            result.fold(
+                onSuccess = { created ->
+                    val currency = business.resolvedCurrency()
+                    emitMessage(
+                        "Returned ${created.quantity} units of ${created.productName}. Pending approval: ${Formatters.formatPkr(created.netRefundAmount, currency)}"
+                    )
+                    triggerAutoSyncIfEnabled()
+                },
+                onFailure = { err ->
+                    emitMessage(err.message ?: "Could not submit stock return")
+                }
+            )
+        }
+    }
+
+    fun approveStockReturn(
+        returnId: String,
+        settlementMode: StockReturnSettlementMode,
+        refundPaymentMethod: String,
+        settlementNotes: String,
+        settlementProofImagePath: String?
+    ) {
+        viewModelScope.launch {
+            val business = activeBusiness.value
+            val actor = authSession.value
+            val result = repository.approveStockReturn(
+                returnId = returnId,
+                settlementMode = settlementMode,
+                refundPaymentMethod = refundPaymentMethod,
+                settlementNotes = settlementNotes,
+                settlementProofImagePath = settlementProofImagePath,
+                approvedById = actor.userId,
+                approvedByName = actor.userName
+            )
+            result.fold(
+                onSuccess = { approved ->
+                    val currency = business.resolvedCurrency()
+                    val summary = if (settlementMode == StockReturnSettlementMode.VENDOR_CREDIT) {
+                        "Approved & credited ${Formatters.formatPkr(approved.netRefundAmount, currency)} to ${approved.vendorName}"
+                    } else {
+                        "Approved & recorded ${Formatters.formatPkr(approved.netRefundAmount, currency)} refund received"
+                    }
+                    emitMessage(summary)
+                    triggerAutoSyncIfEnabled()
+                },
+                onFailure = { err ->
+                    emitMessage(err.message ?: "Could not approve stock return")
+                }
+            )
+        }
+    }
+
+    fun rejectStockReturn(returnId: String, rejectionReason: String) {
+        viewModelScope.launch {
+            val actor = authSession.value
+            val result = repository.rejectStockReturn(
+                returnId = returnId,
+                rejectionReason = rejectionReason,
+                approvedById = actor.userId,
+                approvedByName = actor.userName
+            )
+            result.fold(
+                onSuccess = { rejected ->
+                    emitMessage("Rejected return & restored ${rejected.quantity} units of ${rejected.productName}")
+                    triggerAutoSyncIfEnabled()
+                },
+                onFailure = { err ->
+                    emitMessage(err.message ?: "Could not reject stock return")
+                }
+            )
+        }
     }
 
     // --- Customers Directory & Credit Ledger ---

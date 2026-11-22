@@ -176,6 +176,8 @@ data class ProductEntity(
     val businessId: String,
     val name: String,
     val brand: String = "",
+    val vendorId: String = "",
+    val vendorName: String = "",
     val category: String = "General",
     val packSize: String = "",
     val barcode: String = "",
@@ -295,3 +297,206 @@ data class ExpenseEntity(
     val isDeleted: Boolean = false,
     val syncStatus: String = SyncStatus.PENDING.name
 )
+
+enum class VendorTransactionType(val label: String) {
+    VENDOR_PAYMENT("Payment to Vendor"),
+    STOCK_PURCHASE("Stock Purchase"),
+    STOCK_RETURN_CREDIT("Return Credited"),
+    STOCK_RETURN_REFUND("Return Refunded"),
+    ADJUSTMENT("Balance Adjustment");
+
+    companion object {
+        fun fromName(name: String): VendorTransactionType =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: VENDOR_PAYMENT
+    }
+}
+
+enum class VendorPurchaseSettlementMode(val label: String) {
+    NONE("No Vendor Account"),
+    VENDOR_ACCOUNT("Deduct From Vendor Balance"),
+    DIRECT_PAYMENT("Direct Cash / Bank Payment");
+
+    companion object {
+        fun fromName(name: String): VendorPurchaseSettlementMode =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: VENDOR_ACCOUNT
+    }
+}
+
+enum class StockReturnStatus(val label: String) {
+    PENDING("Pending Approval"),
+    APPROVED("Approved"),
+    REJECTED("Rejected");
+
+    companion object {
+        fun fromName(name: String): StockReturnStatus =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: PENDING
+    }
+}
+
+enum class StockReturnSettlementMode(val label: String) {
+    NONE("Awaiting Settlement"),
+    VENDOR_CREDIT("Credited to Vendor Account"),
+    DIRECT_REFUND("Refund Received");
+
+    companion object {
+        fun fromName(name: String): StockReturnSettlementMode =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: NONE
+    }
+}
+
+@Entity(
+    tableName = "vendors",
+    indices = [
+        Index(value = ["businessId"]),
+        Index(value = ["businessId", "name"])
+    ]
+)
+data class VendorEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val businessId: String,
+    val name: String,
+    val companyName: String = "",
+    val phone: String = "",
+    val email: String = "",
+    val address: String = "",
+    /** Positive (+) = Advance / Credit with vendor; Negative (-) = Payable / Due to vendor. */
+    val openingBalance: Double = 0.0,
+    val openingProofImagePath: String? = null,
+    val notes: String = "",
+    val performedById: String = "",
+    val performedByName: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val isDeleted: Boolean = false,
+    val syncStatus: String = SyncStatus.PENDING.name
+)
+
+@Entity(
+    tableName = "vendor_transactions",
+    indices = [
+        Index(value = ["businessId"]),
+        Index(value = ["vendorId"]),
+        Index(value = ["transactionDateMillis"])
+    ]
+)
+data class VendorTransactionEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val businessId: String,
+    val vendorId: String,
+    val vendorName: String = "",
+    val type: String = VendorTransactionType.VENDOR_PAYMENT.name,
+    val amount: Double = 0.0,
+    /** +amount increases our balance with vendor; -amount decreases our balance; 0.0 for direct refund history. */
+    val signedAmount: Double = 0.0,
+    val paymentMethod: String = PaymentMethod.CASH.label,
+    val referenceId: String = "",
+    val referenceLabel: String = "",
+    val notes: String = "",
+    val proofImagePath: String? = null,
+    val performedById: String = "",
+    val performedByName: String = "",
+    val transactionDateMillis: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val isDeleted: Boolean = false,
+    val syncStatus: String = SyncStatus.PENDING.name
+)
+
+@Entity(
+    tableName = "stock_returns",
+    indices = [
+        Index(value = ["businessId"]),
+        Index(value = ["vendorId"]),
+        Index(value = ["productId"]),
+        Index(value = ["status"])
+    ]
+)
+data class StockReturnEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val businessId: String,
+    val productId: String,
+    val productName: String,
+    val vendorId: String = "",
+    val vendorName: String = "",
+    val quantity: Int = 0,
+    val unitRate: Double = 0.0,
+    val grossAmount: Double = 0.0,
+    val deductionPercent: Double = 0.0,
+    val deductionAmount: Double = 0.0,
+    val cargoCharges: Double = 0.0,
+    val netRefundAmount: Double = 0.0,
+    val status: String = StockReturnStatus.PENDING.name,
+    val settlementMode: String = StockReturnSettlementMode.NONE.name,
+    val refundPaymentMethod: String = "",
+    val reason: String = "",
+    val notes: String = "",
+    val proofImagePath: String? = null,
+    val settlementProofImagePath: String? = null,
+    val performedById: String = "",
+    val performedByName: String = "",
+    val approvedById: String = "",
+    val approvedByName: String = "",
+    val approvedAt: Long = 0L,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val isDeleted: Boolean = false,
+    val syncStatus: String = SyncStatus.PENDING.name
+)
+
+data class StockReturnCalculation(
+    val grossAmount: Double,
+    val deductionPercent: Double,
+    val deductionAmount: Double,
+    val cargoCharges: Double,
+    val netRefundAmount: Double
+)
+
+object VendorLedgerMath {
+    fun round2(value: Double): Double = kotlin.math.round(value * 100.0) / 100.0
+
+    fun calculateStockReturn(
+        quantity: Int,
+        unitRate: Double,
+        deductionPercent: Double,
+        cargoCharges: Double
+    ): StockReturnCalculation {
+        val safeQty = quantity.coerceAtLeast(0)
+        val safeRate = unitRate.coerceAtLeast(0.0)
+        val gross = round2(safeQty * safeRate)
+        val safePct = deductionPercent.coerceIn(0.0, 100.0)
+        val deduction = round2(gross * (safePct / 100.0))
+        val safeCargo = cargoCharges.coerceAtLeast(0.0)
+        val net = round2((gross - deduction - safeCargo).coerceAtLeast(0.0))
+        return StockReturnCalculation(
+            grossAmount = gross,
+            deductionPercent = safePct,
+            deductionAmount = deduction,
+            cargoCharges = safeCargo,
+            netRefundAmount = net
+        )
+    }
+
+    fun computeVendorBalance(
+        vendor: VendorEntity,
+        transactions: List<VendorTransactionEntity>
+    ): Double {
+        val txSum = transactions
+            .filter { !it.isDeleted && it.vendorId == vendor.id }
+            .sumOf { it.signedAmount }
+        return round2(vendor.openingBalance + txSum)
+    }
+
+    fun computeVendorPendingReturns(
+        vendorId: String,
+        returns: List<StockReturnEntity>
+    ): Double {
+        val sum = returns
+            .filter {
+                !it.isDeleted &&
+                    it.vendorId == vendorId &&
+                    it.status.equals(StockReturnStatus.PENDING.name, ignoreCase = true)
+            }
+            .sumOf { it.netRefundAmount }
+        return round2(sum)
+    }
+}
+

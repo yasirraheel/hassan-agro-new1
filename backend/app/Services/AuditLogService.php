@@ -94,11 +94,33 @@ class AuditLogService
         'is_email_verified' => 'Email Verified',
         'description' => 'Description',
         'permissions_json' => 'Permissions',
+        'company_name' => 'Company Name',
+        'vendor_id' => 'Vendor',
+        'vendor_name' => 'Vendor Name',
+        'type' => 'Transaction Type',
+        'signed_amount' => 'Balance Delta',
+        'reference_label' => 'Reference',
+        'transaction_date_millis' => 'Transaction Date',
+        'product_name' => 'Product',
+        'quantity' => 'Quantity',
+        'unit_rate' => 'Return Unit Rate',
+        'gross_amount' => 'Gross Amount',
+        'deduction_percent' => 'Deduction (%)',
+        'deduction_amount' => 'Deduction Amount',
+        'cargo_charges' => 'Cargo Charges',
+        'net_refund_amount' => 'Net Refund / Credit',
+        'status' => 'Status',
+        'settlement_mode' => 'Settlement Mode',
+        'refund_payment_method' => 'Refund Method',
+        'reason' => 'Reason',
+        'approved_by_name' => 'Approved By',
     ];
 
     private const DATE_MS_KEYS = [
         'expiry_date_millis',
         'expense_date_millis',
+        'transaction_date_millis',
+        'approved_at_ms',
     ];
 
     private const BOOL_KEYS = [
@@ -571,6 +593,28 @@ class AuditLogService
             }
         }
 
+        if (($typeFilter === 'all' || $typeFilter === 'vendor') && Schema::hasTable('vendors')) {
+            $rows = DB::table('vendors')
+                ->where('is_deleted', true)
+                ->when($bizFilter !== '', fn ($qb) => $qb->where('business_id', $bizFilter))
+                ->get();
+            foreach ($rows as $r) {
+                $info = trim(($r->company_name ?: 'Vendor Account') . ' | Opening Bal: ' . number_format((float) $r->opening_balance, 0));
+                $appendItem('vendor', (string) $r->id, (string) $r->name, (string) $r->business_id, $info, (int) $r->updated_at_ms, (string) ($r->performed_by_name ?? ''));
+            }
+        }
+
+        if (($typeFilter === 'all' || $typeFilter === 'stock_return') && Schema::hasTable('stock_returns')) {
+            $rows = DB::table('stock_returns')
+                ->where('is_deleted', true)
+                ->when($bizFilter !== '', fn ($qb) => $qb->where('business_id', $bizFilter))
+                ->get();
+            foreach ($rows as $r) {
+                $info = "Vendor: {$r->vendor_name} | Qty: {$r->quantity} | Net: " . number_format((float) $r->net_refund_amount, 0) . " | Status: {$r->status}";
+                $appendItem('stock_return', (string) $r->id, (string) $r->product_name, (string) $r->business_id, $info, (int) $r->updated_at_ms, (string) ($r->performed_by_name ?? ''));
+            }
+        }
+
         return $items->sortByDesc('deleted_at_ms')->values();
     }
 
@@ -590,6 +634,15 @@ class AuditLogService
         ];
         if (Schema::hasTable('customers')) {
             $tables['customer'] = 'customers';
+        }
+        if (Schema::hasTable('vendors')) {
+            $tables['vendor'] = 'vendors';
+        }
+        if (Schema::hasTable('vendor_transactions')) {
+            $tables['vendor_transaction'] = 'vendor_transactions';
+        }
+        if (Schema::hasTable('stock_returns')) {
+            $tables['stock_return'] = 'stock_returns';
         }
 
         foreach ($tables as $type => $table) {
@@ -619,6 +672,9 @@ class AuditLogService
             'customer' => ['table' => 'customers', 'label_col' => 'name', 'has_actor_cols' => true],
             'invoice' => ['table' => 'invoices', 'label_col' => 'invoice_number', 'has_actor_cols' => true],
             'expense' => ['table' => 'expenses', 'label_col' => 'title', 'has_actor_cols' => true],
+            'vendor' => ['table' => 'vendors', 'label_col' => 'name', 'has_actor_cols' => true],
+            'vendor_transaction' => ['table' => 'vendor_transactions', 'label_col' => 'reference_label', 'has_actor_cols' => true],
+            'stock_return' => ['table' => 'stock_returns', 'label_col' => 'product_name', 'has_actor_cols' => true],
         ];
 
         if (!isset($tableMap[$type])) {

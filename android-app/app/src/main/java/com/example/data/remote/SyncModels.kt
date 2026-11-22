@@ -7,7 +7,10 @@ import com.example.data.local.InvoiceEntity
 import com.example.data.local.InvoiceItemEntity
 import com.example.data.local.InvoiceWithItems
 import com.example.data.local.ProductEntity
+import com.example.data.local.StockReturnEntity
 import com.example.data.local.SyncStatus
+import com.example.data.local.VendorEntity
+import com.example.data.local.VendorTransactionEntity
 import com.squareup.moshi.JsonClass
 
 @JsonClass(generateAdapter = true)
@@ -211,6 +214,8 @@ data class ProductDto(
     val businessId: String,
     val name: String,
     val brand: String = "",
+    val vendorId: String = "",
+    val vendorName: String = "",
     val category: String = "General",
     val packSize: String = "",
     val barcode: String = "",
@@ -291,6 +296,74 @@ data class ExpenseDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class VendorDto(
+    val id: String,
+    val businessId: String,
+    val name: String,
+    val companyName: String = "",
+    val phone: String = "",
+    val email: String = "",
+    val address: String = "",
+    val openingBalance: Double = 0.0,
+    val notes: String = "",
+    val performedById: String = "",
+    val performedByName: String = "",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val isDeleted: Boolean = false
+)
+
+@JsonClass(generateAdapter = true)
+data class VendorTransactionDto(
+    val id: String,
+    val businessId: String,
+    val vendorId: String,
+    val vendorName: String = "",
+    val type: String = "VENDOR_PAYMENT",
+    val amount: Double = 0.0,
+    val signedAmount: Double = 0.0,
+    val paymentMethod: String = "Cash",
+    val referenceId: String = "",
+    val referenceLabel: String = "",
+    val notes: String = "",
+    val performedById: String = "",
+    val performedByName: String = "",
+    val transactionDateMillis: Long = 0L,
+    val updatedAt: Long = 0L,
+    val isDeleted: Boolean = false
+)
+
+@JsonClass(generateAdapter = true)
+data class StockReturnDto(
+    val id: String,
+    val businessId: String,
+    val productId: String,
+    val productName: String,
+    val vendorId: String = "",
+    val vendorName: String = "",
+    val quantity: Int = 0,
+    val unitRate: Double = 0.0,
+    val grossAmount: Double = 0.0,
+    val deductionPercent: Double = 0.0,
+    val deductionAmount: Double = 0.0,
+    val cargoCharges: Double = 0.0,
+    val netRefundAmount: Double = 0.0,
+    val status: String = "PENDING",
+    val settlementMode: String = "NONE",
+    val refundPaymentMethod: String = "",
+    val reason: String = "",
+    val notes: String = "",
+    val performedById: String = "",
+    val performedByName: String = "",
+    val approvedById: String = "",
+    val approvedByName: String = "",
+    val approvedAt: Long = 0L,
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val isDeleted: Boolean = false
+)
+
+@JsonClass(generateAdapter = true)
 data class SyncPushRequest(
     val deviceId: String,
     val pushedAt: Long = System.currentTimeMillis(),
@@ -298,7 +371,10 @@ data class SyncPushRequest(
     val customers: List<CustomerDto> = emptyList(),
     val products: List<ProductDto> = emptyList(),
     val invoices: List<InvoiceDto> = emptyList(),
-    val expenses: List<ExpenseDto> = emptyList()
+    val expenses: List<ExpenseDto> = emptyList(),
+    val vendors: List<VendorDto> = emptyList(),
+    val vendorTransactions: List<VendorTransactionDto> = emptyList(),
+    val stockReturns: List<StockReturnDto> = emptyList()
 )
 
 @JsonClass(generateAdapter = true)
@@ -316,7 +392,10 @@ data class SyncPullResponse(
     val customers: List<CustomerDto> = emptyList(),
     val products: List<ProductDto> = emptyList(),
     val invoices: List<InvoiceDto> = emptyList(),
-    val expenses: List<ExpenseDto> = emptyList()
+    val expenses: List<ExpenseDto> = emptyList(),
+    val vendors: List<VendorDto> = emptyList(),
+    val vendorTransactions: List<VendorTransactionDto> = emptyList(),
+    val stockReturns: List<StockReturnDto> = emptyList()
 )
 
 // Entity <-> DTO mappers
@@ -422,6 +501,8 @@ fun ProductEntity.toDto() = ProductDto(
     businessId = businessId,
     name = name,
     brand = brand,
+    vendorId = vendorId,
+    vendorName = vendorName,
     category = category,
     packSize = packSize,
     barcode = barcode,
@@ -445,6 +526,8 @@ fun ProductDto.toEntity() = ProductEntity(
     businessId = businessId,
     name = name,
     brand = brand,
+    vendorId = vendorId,
+    vendorName = vendorName,
     category = category,
     packSize = packSize,
     barcode = barcode,
@@ -580,6 +663,146 @@ fun ExpenseDto.toEntity() = ExpenseEntity(
     performedById = performedById,
     performedByName = performedByName,
     expenseDateMillis = expenseDateMillis,
+    updatedAt = updatedAt,
+    isDeleted = isDeleted,
+    syncStatus = SyncStatus.SYNCED.name
+)
+
+fun VendorEntity.toDto() = VendorDto(
+    id = id,
+    businessId = businessId,
+    name = name,
+    companyName = companyName,
+    phone = phone,
+    email = email,
+    address = address,
+    openingBalance = openingBalance,
+    notes = notes,
+    performedById = performedById,
+    performedByName = performedByName,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    isDeleted = isDeleted
+)
+
+fun VendorDto.toEntity(existingProofPath: String? = null) = VendorEntity(
+    id = id,
+    businessId = businessId,
+    name = name,
+    companyName = companyName,
+    phone = phone,
+    email = email,
+    address = address,
+    openingBalance = openingBalance,
+    openingProofImagePath = existingProofPath,
+    notes = notes,
+    performedById = performedById,
+    performedByName = performedByName,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    isDeleted = isDeleted,
+    syncStatus = SyncStatus.SYNCED.name
+)
+
+fun VendorTransactionEntity.toDto() = VendorTransactionDto(
+    id = id,
+    businessId = businessId,
+    vendorId = vendorId,
+    vendorName = vendorName,
+    type = type,
+    amount = amount,
+    signedAmount = signedAmount,
+    paymentMethod = paymentMethod,
+    referenceId = referenceId,
+    referenceLabel = referenceLabel,
+    notes = notes,
+    performedById = performedById,
+    performedByName = performedByName,
+    transactionDateMillis = transactionDateMillis,
+    updatedAt = updatedAt,
+    isDeleted = isDeleted
+)
+
+fun VendorTransactionDto.toEntity(existingProofPath: String? = null) = VendorTransactionEntity(
+    id = id,
+    businessId = businessId,
+    vendorId = vendorId,
+    vendorName = vendorName,
+    type = type,
+    amount = amount,
+    signedAmount = signedAmount,
+    paymentMethod = paymentMethod,
+    referenceId = referenceId,
+    referenceLabel = referenceLabel,
+    notes = notes,
+    proofImagePath = existingProofPath,
+    performedById = performedById,
+    performedByName = performedByName,
+    transactionDateMillis = transactionDateMillis,
+    updatedAt = updatedAt,
+    isDeleted = isDeleted,
+    syncStatus = SyncStatus.SYNCED.name
+)
+
+fun StockReturnEntity.toDto() = StockReturnDto(
+    id = id,
+    businessId = businessId,
+    productId = productId,
+    productName = productName,
+    vendorId = vendorId,
+    vendorName = vendorName,
+    quantity = quantity,
+    unitRate = unitRate,
+    grossAmount = grossAmount,
+    deductionPercent = deductionPercent,
+    deductionAmount = deductionAmount,
+    cargoCharges = cargoCharges,
+    netRefundAmount = netRefundAmount,
+    status = status,
+    settlementMode = settlementMode,
+    refundPaymentMethod = refundPaymentMethod,
+    reason = reason,
+    notes = notes,
+    performedById = performedById,
+    performedByName = performedByName,
+    approvedById = approvedById,
+    approvedByName = approvedByName,
+    approvedAt = approvedAt,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    isDeleted = isDeleted
+)
+
+fun StockReturnDto.toEntity(
+    existingProofPath: String? = null,
+    existingSettlementProofPath: String? = null
+) = StockReturnEntity(
+    id = id,
+    businessId = businessId,
+    productId = productId,
+    productName = productName,
+    vendorId = vendorId,
+    vendorName = vendorName,
+    quantity = quantity,
+    unitRate = unitRate,
+    grossAmount = grossAmount,
+    deductionPercent = deductionPercent,
+    deductionAmount = deductionAmount,
+    cargoCharges = cargoCharges,
+    netRefundAmount = netRefundAmount,
+    status = status,
+    settlementMode = settlementMode,
+    refundPaymentMethod = refundPaymentMethod,
+    reason = reason,
+    notes = notes,
+    proofImagePath = existingProofPath,
+    settlementProofImagePath = existingSettlementProofPath,
+    performedById = performedById,
+    performedByName = performedByName,
+    approvedById = approvedById,
+    approvedByName = approvedByName,
+    approvedAt = approvedAt,
+    createdAt = createdAt,
     updatedAt = updatedAt,
     isDeleted = isDeleted,
     syncStatus = SyncStatus.SYNCED.name

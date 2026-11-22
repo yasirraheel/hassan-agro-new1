@@ -43,6 +43,16 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::put('/customers/{id}', [AdminController::class, 'updateCustomer'])->name('customers.update');
         Route::delete('/customers/{id}', [AdminController::class, 'deleteCustomer'])->name('customers.delete');
 
+        // Vendors, Vendor Balances & Supplier Stock Returns
+        Route::get('/vendors', [AdminController::class, 'vendors'])->name('vendors');
+        Route::post('/vendors', [AdminController::class, 'storeVendor'])->name('vendors.store');
+        Route::put('/vendors/{id}', [AdminController::class, 'updateVendor'])->name('vendors.update');
+        Route::delete('/vendors/{id}', [AdminController::class, 'deleteVendor'])->name('vendors.delete');
+        Route::post('/vendors/{id}/payment', [AdminController::class, 'storeVendorPayment'])->name('vendors.payment');
+        Route::post('/stock-returns', [AdminController::class, 'storeStockReturn'])->name('stock_returns.store');
+        Route::post('/stock-returns/{id}/approve', [AdminController::class, 'approveStockReturn'])->name('stock_returns.approve');
+        Route::post('/stock-returns/{id}/reject', [AdminController::class, 'rejectStockReturn'])->name('stock_returns.reject');
+
         // Expenses
         Route::get('/expenses', [AdminController::class, 'expenses'])->name('expenses');
         Route::post('/expenses', [AdminController::class, 'storeExpense'])->name('expenses.store');
