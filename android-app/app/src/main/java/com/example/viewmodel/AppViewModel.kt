@@ -873,7 +873,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteProduct(productId: String) {
         viewModelScope.launch {
-            repository.deleteProduct(productId)
+            val actor = authSession.value
+            repository.deleteProduct(productId, actor.userId, actor.userName)
             emitMessage("Product removed from inventory")
             triggerAutoSyncIfEnabled()
         }
@@ -900,7 +901,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteCustomer(customerId: String) {
         viewModelScope.launch {
-            repository.deleteCustomer(customerId)
+            val actor = authSession.value
+            repository.deleteCustomer(customerId, actor.userId, actor.userName)
             emitMessage("Customer removed")
             triggerAutoSyncIfEnabled()
         }
@@ -1367,7 +1369,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteExpense(expenseId: String) {
         viewModelScope.launch {
-            repository.deleteExpense(expenseId)
+            val actor = authSession.value
+            repository.deleteExpense(expenseId, actor.userId, actor.userName)
             emitMessage("Expense deleted")
             triggerAutoSyncIfEnabled()
         }

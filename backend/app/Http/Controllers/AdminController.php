@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\AppClientAuthService;
+use App\Services\AuditLogService;
 use App\Services\ProfitLossService;
 use App\Services\RbacService;
 use App\Services\SmtpOtpService;
@@ -22,7 +23,8 @@ class AdminController extends Controller
         private readonly RbacService $rbac,
         private readonly ProfitLossService $pl,
         private readonly SmtpOtpService $smtpOtp,
-        private readonly AppClientAuthService $appAuth
+        private readonly AppClientAuthService $appAuth,
+        private readonly AuditLogService $audit
     ) {
     }
 
@@ -110,6 +112,18 @@ class AdminController extends Controller
                 $request->session()->put('bm_admin_name', (string) $user->name);
                 $request->session()->put('bm_admin_email', (string) $user->email);
                 $request->session()->put('bm_admin_role', (string) $payload['roleName']);
+                $this->audit->record(
+                    $this->audit->actorFromAdminSession($request),
+                    'LOGIN',
+                    'auth',
+                    (string) $user->id,
+                    "{$user->name} ({$user->email})",
+                    null,
+                    null,
+                    null,
+                    null,
+                    'Signed in to Web Admin Panel'
+                );
                 return redirect()->route('admin.dashboard');
             }
         } elseif ($envEmail !== '' && hash_equals($envEmail, $email) && hash_equals($envPass, $password)) {
@@ -119,6 +133,18 @@ class AdminController extends Controller
             $request->session()->put('bm_admin_name', (string) config('sync.admin_name', 'Super Admin'));
             $request->session()->put('bm_admin_email', $envEmail);
             $request->session()->put('bm_admin_role', 'Super Admin');
+            $this->audit->record(
+                $this->audit->actorFromAdminSession($request),
+                'LOGIN',
+                'auth',
+                'user-super-admin',
+                $envEmail,
+                null,
+                null,
+                null,
+                null,
+                'Signed in to Web Admin Panel (Super Admin)'
+            );
             return redirect()->route('admin.dashboard');
         }
 
@@ -426,6 +452,18 @@ class AdminController extends Controller
             return back()->withInput()->with('error', $e->getMessage());
         }
 
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'CREATE',
+            'business',
+            $businessId,
+            $insertData['name'],
+            $businessId,
+            $insertData['name'],
+            null,
+            $insertData
+        );
+
         return redirect()->route('admin.businesses')->with('success', 'Business created with custom theme, pricing margin & categories.');
     }
 
@@ -512,7 +550,8 @@ class AdminController extends Controller
         $preset = $presets[$bType] ?? $presets['GENERAL'];
 
         $now = $this->rbac->nowMs();
-        if (!DB::table('businesses')->where('id', $id)->where('is_deleted', false)->exists()) {
+        $oldBusiness = DB::table('businesses')->where('id', $id)->where('is_deleted', false)->first();
+        if (!$oldBusiness) {
             return back()->with('error', 'Business not found.');
         }
 
@@ -549,11 +588,24 @@ class AdminController extends Controller
             $updateData['pricing_rules_json'] = $this->buildPricingRulesJson($data);
         }
         DB::table('businesses')->where('id', $id)->update($updateData);
+        $newBusiness = DB::table('businesses')->where('id', $id)->first();
+
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'UPDATE',
+            'business',
+            $id,
+            $updateData['name'],
+            $id,
+            $updateData['name'],
+            $oldBusiness,
+            $newBusiness
+        );
 
         return redirect()->route('admin.businesses')->with('success', 'Business profile, theme & pricing margins updated and synced.');
     }
 
-    public function verifyBusinessEmail(string $id): RedirectResponse
+    public function verifyBusinessEmail(Request $request, string $id): RedirectResponse
     {
         $this->smtpOtp->ensureTablesExist();
         $business = DB::table('businesses')->where('id', $id)->where('is_deleted', false)->first();
@@ -568,13 +620,26 @@ class AdminController extends Controller
 
         $this->smtpOtp->markUserEmailVerified((string) $owner->id, (string) $owner->email);
 
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'VERIFY',
+            'business',
+            $id,
+            (string) $business->name,
+            $id,
+            (string) $business->name,
+            ['is_email_verified' => false, 'owner_email' => (string) $owner->email],
+            ['is_email_verified' => true, 'owner_email' => (string) $owner->email],
+            "Manually verified business email for {$business->name} ({$owner->email})"
+        );
+
         return redirect()->route('admin.businesses')->with(
             'success',
             "Email verified manually for {$business->name} ({$owner->email}). The owner can now sign in from the app."
         );
     }
 
-    public function deleteBusiness(string $id): RedirectResponse
+    public function deleteBusiness(Request $request, string $id): RedirectResponse
     {
         if (DB::table('businesses')->where('is_deleted', false)->count() <= 1) {
             return redirect()->route('admin.businesses')->with('error', 'Cannot delete the only remaining business.');
@@ -582,7 +647,10 @@ class AdminController extends Controller
 
         $this->smtpOtp->ensureTablesExist();
         $business = DB::table('businesses')->where('id', $id)->first();
-        $owner = $business ? $this->findBusinessOwner($business) : null;
+        if (!$business) {
+            return redirect()->route('admin.businesses')->with('error', 'Business not found.');
+        }
+        $owner = $this->findBusinessOwner($business);
 
         $now = $this->rbac->nowMs();
         DB::table('businesses')->where('id', $id)->update([
@@ -591,18 +659,29 @@ class AdminController extends Controller
             'server_modified_at_ms' => $now,
         ]);
 
-        // If removing an unverified business whose owner only belongs to this business,
-        // also clean up the unverified user so the email address is freed up.
+        // Revoke active mobile tokens for unverified single-business owners without permanently erasing records
         if ($owner && !$this->smtpOtp->isUserEmailVerified($owner) && (string) $owner->id !== 'user-super-admin') {
             $bizIds = json_decode((string) ($owner->business_ids_json ?? '[]'), true) ?: [];
             if (count($bizIds) <= 1) {
                 DB::table('app_user_tokens')->where('user_id', $owner->id)->delete();
                 DB::table('email_otps')->where('email', strtolower((string) $owner->email))->delete();
-                DB::table('app_users')->where('id', $owner->id)->delete();
             }
         }
 
-        return redirect()->route('admin.businesses')->with('success', 'Business removed and synced.');
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'DELETE',
+            'business',
+            $id,
+            (string) $business->name,
+            $id,
+            (string) $business->name,
+            $business,
+            array_merge((array) $business, ['is_deleted' => true]),
+            "Moved business '{$business->name}' to Deleted Records"
+        );
+
+        return redirect()->route('admin.businesses')->with('success', 'Business moved to Deleted Records and synced. You can restore it anytime from Activity Log & Deleted.');
     }
 
     // ---------- Products / Inventory ----------
@@ -691,8 +770,9 @@ class AdminController extends Controller
         $adminId = $this->currentAdminId($request);
         $adminName = $this->currentAdminName($request);
 
-        DB::table('products')->insert([
-            'id' => (string) Str::uuid(),
+        $productId = (string) Str::uuid();
+        $productInsert = [
+            'id' => $productId,
             'business_id' => $data['business_id'],
             'name' => $productName,
             'brand' => (string) ($data['brand'] ?? ''),
@@ -713,14 +793,30 @@ class AdminController extends Controller
             'updated_at_ms' => $now,
             'server_modified_at_ms' => $now,
             'is_deleted' => false,
-        ]);
+        ];
+        DB::table('products')->insert($productInsert);
+
+        $actor = $this->audit->actorFromAdminSession($request);
+        $this->audit->record(
+            $actor,
+            'CREATE',
+            'product',
+            $productId,
+            $productName,
+            $data['business_id'],
+            null,
+            null,
+            $productInsert,
+            "Added product '{$productName}' (Stock: {$stockQty}, Retail: " . number_format($retailPrice, 0) . ')'
+        );
 
         $totalStockCost = $stockQty * $purchasePrice;
         $loggedExpenseMsg = '';
         if ($request->boolean('record_stock_expense') && $totalStockCost > 0) {
             $payMethod = trim((string) $request->input('purchase_payment_method', 'Cash')) ?: 'Cash';
-            DB::table('expenses')->insert([
-                'id' => (string) Str::uuid(),
+            $stockExpId = (string) Str::uuid();
+            $stockExpInsert = [
+                'id' => $stockExpId,
                 'business_id' => $data['business_id'],
                 'title' => "Stock Purchase: {$productName} ({$stockQty} × " . number_format($purchasePrice, 2) . ')',
                 'category' => 'Stock Purchase',
@@ -734,7 +830,9 @@ class AdminController extends Controller
                 'updated_at_ms' => $now,
                 'server_modified_at_ms' => $now,
                 'is_deleted' => false,
-            ]);
+            ];
+            DB::table('expenses')->insert($stockExpInsert);
+            $this->audit->record($actor, 'CREATE', 'expense', $stockExpId, $stockExpInsert['title'], $data['business_id'], null, null, $stockExpInsert);
             $loggedExpenseMsg = ' & Stock Purchase expense (Rs. ' . number_format($totalStockCost, 0) . ') logged.';
         }
 
@@ -761,10 +859,11 @@ class AdminController extends Controller
             'retail_price' => ['required', 'numeric', 'min:0'],
         ]);
 
+        $oldProduct = DB::table('products')->where('id', $id)->first();
         $now = $this->rbac->nowMs();
         $expiryMs = Carbon::parse($data['expiry_date'])->endOfDay()->getTimestampMs();
 
-        DB::table('products')->where('id', $id)->update([
+        $prodUpdate = [
             'business_id' => $data['business_id'],
             'name' => trim($data['name']),
             'brand' => (string) ($data['brand'] ?? ''),
@@ -784,7 +883,21 @@ class AdminController extends Controller
             'performed_by_name' => $this->currentAdminName($request),
             'updated_at_ms' => $now,
             'server_modified_at_ms' => $now,
-        ]);
+        ];
+        DB::table('products')->where('id', $id)->update($prodUpdate);
+        $newProduct = DB::table('products')->where('id', $id)->first();
+
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'UPDATE',
+            'product',
+            $id,
+            $prodUpdate['name'],
+            $data['business_id'],
+            null,
+            $oldProduct,
+            $newProduct
+        );
 
         return redirect()->route('admin.products')->with('success', 'Product updated and synced.');
     }
@@ -823,13 +936,29 @@ class AdminController extends Controller
         }
 
         DB::table('products')->where('id', $id)->update($updatePayload);
+        $updatedProduct = DB::table('products')->where('id', $id)->first();
+        $actor = $this->audit->actorFromAdminSession($request);
+        $deltaLabel = $delta >= 0 ? "+{$delta}" : (string) $delta;
+        $this->audit->record(
+            $actor,
+            'STOCK_ADJUST',
+            'product',
+            $id,
+            (string) $product->name,
+            (string) $product->business_id,
+            null,
+            $product,
+            $updatedProduct,
+            "Adjusted stock for '{$product->name}' ({$deltaLabel}): {$product->stock_qty} -> {$newQty}"
+        );
 
         $extraMsg = '';
         if ($delta > 0 && $request->boolean('record_stock_expense') && $unitCost > 0) {
             $totalCost = $delta * $unitCost;
             $payMethod = trim((string) $request->input('purchase_payment_method', 'Cash')) ?: 'Cash';
-            DB::table('expenses')->insert([
-                'id' => (string) Str::uuid(),
+            $restockExpId = (string) Str::uuid();
+            $restockExpInsert = [
+                'id' => $restockExpId,
                 'business_id' => (string) $product->business_id,
                 'title' => "Stock Restock: {$product->name} (+{$delta} × " . number_format($unitCost, 2) . ')',
                 'category' => 'Stock Purchase',
@@ -843,7 +972,9 @@ class AdminController extends Controller
                 'updated_at_ms' => $now,
                 'server_modified_at_ms' => $now,
                 'is_deleted' => false,
-            ]);
+            ];
+            DB::table('expenses')->insert($restockExpInsert);
+            $this->audit->record($actor, 'CREATE', 'expense', $restockExpId, $restockExpInsert['title'], (string) $product->business_id, null, null, $restockExpInsert);
             $extraMsg = ' & Stock Purchase spend (Rs. ' . number_format($totalCost, 0) . ') logged.';
         }
 
@@ -852,6 +983,7 @@ class AdminController extends Controller
 
     public function deleteProduct(Request $request, string $id): RedirectResponse
     {
+        $oldProduct = DB::table('products')->where('id', $id)->first();
         $now = $this->rbac->nowMs();
         DB::table('products')->where('id', $id)->update([
             'is_deleted' => true,
@@ -860,7 +992,23 @@ class AdminController extends Controller
             'updated_at_ms' => $now,
             'server_modified_at_ms' => $now,
         ]);
-        return redirect()->route('admin.products')->with('success', 'Product removed and synced.');
+
+        if ($oldProduct) {
+            $this->audit->record(
+                $this->audit->actorFromAdminSession($request),
+                'DELETE',
+                'product',
+                $id,
+                (string) $oldProduct->name,
+                (string) $oldProduct->business_id,
+                null,
+                $oldProduct,
+                array_merge((array) $oldProduct, ['is_deleted' => true]),
+                "Deleted product '{$oldProduct->name}' (Stock: {$oldProduct->stock_qty}, Retail: " . number_format((float) $oldProduct->retail_price, 0) . ')'
+            );
+        }
+
+        return redirect()->route('admin.products')->with('success', 'Product moved to Deleted Records and synced. You can restore it anytime from Activity Log & Deleted.');
     }
 
     // ---------- POS Sales & Invoices ----------
@@ -937,6 +1085,20 @@ class AdminController extends Controller
             'server_modified_at_ms' => $now,
         ]);
 
+        $updatedInvoice = DB::table('invoices')->where('id', $id)->first();
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'PAYMENT',
+            'invoice',
+            $id,
+            (string) ($invoice->invoice_number ?: $id),
+            (string) $invoice->business_id,
+            null,
+            $invoice,
+            $updatedInvoice,
+            "Collected +" . number_format($collect, 0) . " on {$invoice->invoice_number} (Status: {$newStatus}, Due: " . number_format($newBalance, 0) . ')'
+        );
+
         return back()->with('success', 'Payment recorded and synced.');
     }
 
@@ -977,6 +1139,20 @@ class AdminController extends Controller
                 'server_modified_at_ms' => $now,
             ]);
         });
+
+        $returnedInvoice = DB::table('invoices')->where('id', $id)->first();
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'RETURN',
+            'invoice',
+            $id,
+            (string) ($invoice->invoice_number ?: $id),
+            (string) $invoice->business_id,
+            null,
+            $invoice,
+            $returnedInvoice,
+            "Returned sale {$invoice->invoice_number} (Customer: {$invoice->customer_name}, Total: " . number_format((float) $invoice->grand_total, 0) . ')'
+        );
 
         return back()->with('success', 'Sale returned, stock restored, and synced.');
     }
@@ -1065,8 +1241,9 @@ class AdminController extends Controller
         ]);
 
         $now = $this->rbac->nowMs();
-        DB::table('customers')->insert([
-            'id' => (string) Str::uuid(),
+        $custId = (string) Str::uuid();
+        $custInsert = [
+            'id' => $custId,
             'business_id' => $data['business_id'],
             'name' => trim($data['name']),
             'phone' => trim((string) ($data['phone'] ?? '')),
@@ -1082,7 +1259,20 @@ class AdminController extends Controller
             'updated_at_ms' => $now,
             'server_modified_at_ms' => $now,
             'is_deleted' => false,
-        ]);
+        ];
+        DB::table('customers')->insert($custInsert);
+
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'CREATE',
+            'customer',
+            $custId,
+            $custInsert['name'],
+            $data['business_id'],
+            null,
+            null,
+            $custInsert
+        );
 
         return redirect()->route('admin.customers')->with('success', 'Customer added and synced.');
     }
@@ -1101,8 +1291,9 @@ class AdminController extends Controller
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
+        $oldCustomer = DB::table('customers')->where('id', $id)->first();
         $now = $this->rbac->nowMs();
-        DB::table('customers')->where('id', $id)->update([
+        $custUpdate = [
             'business_id' => $data['business_id'],
             'name' => trim($data['name']),
             'phone' => trim((string) ($data['phone'] ?? '')),
@@ -1116,13 +1307,28 @@ class AdminController extends Controller
             'performed_by_name' => $this->currentAdminName($request),
             'updated_at_ms' => $now,
             'server_modified_at_ms' => $now,
-        ]);
+        ];
+        DB::table('customers')->where('id', $id)->update($custUpdate);
+        $newCustomer = DB::table('customers')->where('id', $id)->first();
+
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'UPDATE',
+            'customer',
+            $id,
+            $custUpdate['name'],
+            $data['business_id'],
+            null,
+            $oldCustomer,
+            $newCustomer
+        );
 
         return redirect()->route('admin.customers')->with('success', 'Customer updated and synced.');
     }
 
     public function deleteCustomer(Request $request, string $id): RedirectResponse
     {
+        $oldCustomer = DB::table('customers')->where('id', $id)->first();
         $now = $this->rbac->nowMs();
         DB::table('customers')->where('id', $id)->update([
             'is_deleted' => true,
@@ -1132,7 +1338,22 @@ class AdminController extends Controller
             'server_modified_at_ms' => $now,
         ]);
 
-        return redirect()->route('admin.customers')->with('success', 'Customer removed and synced.');
+        if ($oldCustomer) {
+            $this->audit->record(
+                $this->audit->actorFromAdminSession($request),
+                'DELETE',
+                'customer',
+                $id,
+                (string) $oldCustomer->name,
+                (string) $oldCustomer->business_id,
+                null,
+                $oldCustomer,
+                array_merge((array) $oldCustomer, ['is_deleted' => true]),
+                "Deleted customer '{$oldCustomer->name}' (" . ($oldCustomer->phone ?: 'No phone') . ')'
+            );
+        }
+
+        return redirect()->route('admin.customers')->with('success', 'Customer moved to Deleted Records and synced. You can restore it anytime from Activity Log & Deleted.');
     }
 
     // ---------- Expenses ----------
@@ -1176,9 +1397,9 @@ class AdminController extends Controller
 
         $now = $this->rbac->nowMs();
         $dateMs = Carbon::parse($data['expense_date'])->startOfDay()->getTimestampMs();
-
-        DB::table('expenses')->insert([
-            'id' => (string) Str::uuid(),
+        $expId = (string) Str::uuid();
+        $expInsert = [
+            'id' => $expId,
             'business_id' => $data['business_id'],
             'title' => trim($data['title']),
             'category' => $data['category'],
@@ -1192,7 +1413,21 @@ class AdminController extends Controller
             'updated_at_ms' => $now,
             'server_modified_at_ms' => $now,
             'is_deleted' => false,
-        ]);
+        ];
+        DB::table('expenses')->insert($expInsert);
+
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'CREATE',
+            'expense',
+            $expId,
+            $expInsert['title'],
+            $data['business_id'],
+            null,
+            null,
+            $expInsert,
+            "Added expense '{$expInsert['title']}' (" . number_format($expInsert['amount'], 0) . ", {$expInsert['category']})"
+        );
 
         return redirect()->route('admin.expenses')->with('success', 'Expense recorded and synced.');
     }
@@ -1210,10 +1445,10 @@ class AdminController extends Controller
             'expense_date' => ['required', 'date'],
         ]);
 
+        $oldExpense = DB::table('expenses')->where('id', $id)->first();
         $now = $this->rbac->nowMs();
         $dateMs = Carbon::parse($data['expense_date'])->startOfDay()->getTimestampMs();
-
-        DB::table('expenses')->where('id', $id)->update([
+        $expUpdate = [
             'business_id' => $data['business_id'],
             'title' => trim($data['title']),
             'category' => $data['category'],
@@ -1226,13 +1461,28 @@ class AdminController extends Controller
             'expense_date_millis' => $dateMs,
             'updated_at_ms' => $now,
             'server_modified_at_ms' => $now,
-        ]);
+        ];
+        DB::table('expenses')->where('id', $id)->update($expUpdate);
+        $newExpense = DB::table('expenses')->where('id', $id)->first();
+
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'UPDATE',
+            'expense',
+            $id,
+            $expUpdate['title'],
+            $data['business_id'],
+            null,
+            $oldExpense,
+            $newExpense
+        );
 
         return redirect()->route('admin.expenses')->with('success', 'Expense updated and synced.');
     }
 
     public function deleteExpense(Request $request, string $id): RedirectResponse
     {
+        $oldExpense = DB::table('expenses')->where('id', $id)->first();
         $now = $this->rbac->nowMs();
         DB::table('expenses')->where('id', $id)->update([
             'is_deleted' => true,
@@ -1242,7 +1492,22 @@ class AdminController extends Controller
             'server_modified_at_ms' => $now,
         ]);
 
-        return redirect()->route('admin.expenses')->with('success', 'Expense deleted and synced.');
+        if ($oldExpense) {
+            $this->audit->record(
+                $this->audit->actorFromAdminSession($request),
+                'DELETE',
+                'expense',
+                $id,
+                (string) $oldExpense->title,
+                (string) $oldExpense->business_id,
+                null,
+                $oldExpense,
+                array_merge((array) $oldExpense, ['is_deleted' => true]),
+                "Deleted expense '{$oldExpense->title}' (" . number_format((float) $oldExpense->amount, 0) . ", {$oldExpense->category})"
+            );
+        }
+
+        return redirect()->route('admin.expenses')->with('success', 'Expense moved to Deleted Records and synced. You can restore it anytime from Activity Log & Deleted.');
     }
 
     // ---------- Roles & Permissions (RBAC) ----------
@@ -1296,15 +1561,29 @@ class AdminController extends Controller
         }
 
         $now = $this->rbac->nowMs();
-        DB::table('roles')->insert([
-            'id' => (string) Str::uuid(),
+        $roleId = (string) Str::uuid();
+        $roleInsert = [
+            'id' => $roleId,
             'name' => trim($data['name']),
             'description' => (string) ($data['description'] ?? ''),
             'permissions_json' => json_encode($chosen),
             'is_system' => false,
             'created_at_ms' => $now,
             'updated_at_ms' => $now,
-        ]);
+        ];
+        DB::table('roles')->insert($roleInsert);
+
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'CREATE',
+            'role',
+            $roleId,
+            $roleInsert['name'],
+            null,
+            null,
+            null,
+            $roleInsert
+        );
 
         return redirect()->route('admin.roles')->with('success', 'Role created! Assign it to any staff/admin user.');
     }
@@ -1331,17 +1610,30 @@ class AdminController extends Controller
             $chosen = ['view_dashboard'];
         }
 
-        DB::table('roles')->where('id', $id)->update([
+        $roleUpdate = [
             'name' => trim($data['name']),
             'description' => (string) ($data['description'] ?? ''),
             'permissions_json' => json_encode($chosen),
             'updated_at_ms' => $this->rbac->nowMs(),
-        ]);
+        ];
+        DB::table('roles')->where('id', $id)->update($roleUpdate);
+
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'UPDATE',
+            'role',
+            $id,
+            $roleUpdate['name'],
+            null,
+            null,
+            $role,
+            array_merge((array) $role, $roleUpdate)
+        );
 
         return redirect()->route('admin.roles')->with('success', 'Role permissions updated. Phones will apply them on next sync.');
     }
 
-    public function deleteRole(string $id): RedirectResponse
+    public function deleteRole(Request $request, string $id): RedirectResponse
     {
         $role = DB::table('roles')->where('id', $id)->first();
         if (!$role || $role->is_system) {
@@ -1352,6 +1644,20 @@ class AdminController extends Controller
         }
 
         DB::table('roles')->where('id', $id)->delete();
+
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'DELETE',
+            'role',
+            $id,
+            (string) $role->name,
+            null,
+            null,
+            $role,
+            null,
+            "Deleted role '{$role->name}'"
+        );
+
         return redirect()->route('admin.roles')->with('success', 'Role deleted.');
     }
 
@@ -1424,7 +1730,7 @@ class AdminController extends Controller
         ));
     }
 
-    public function verifyUserEmail(string $id): RedirectResponse
+    public function verifyUserEmail(Request $request, string $id): RedirectResponse
     {
         $this->smtpOtp->ensureTablesExist();
         $user = DB::table('app_users')->where('id', $id)->first();
@@ -1433,6 +1739,19 @@ class AdminController extends Controller
         }
 
         $this->smtpOtp->markUserEmailVerified((string) $user->id, (string) $user->email);
+
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'VERIFY',
+            'user',
+            $id,
+            "{$user->name} ({$user->email})",
+            null,
+            null,
+            ['is_email_verified' => false],
+            ['is_email_verified' => true],
+            "Manually verified user email for {$user->name} ({$user->email})"
+        );
 
         return redirect()->route('admin.users')->with(
             'success',
@@ -1461,8 +1780,9 @@ class AdminController extends Controller
             : array_values(array_unique(array_map('strval', $data['business_ids'])));
 
         $now = $this->rbac->nowMs();
-        DB::table('app_users')->insert([
-            'id' => (string) Str::uuid(),
+        $userId = (string) Str::uuid();
+        $userInsert = [
+            'id' => $userId,
             'name' => trim($data['name']),
             'email' => $email,
             'password_hash' => Hash::make($data['password']),
@@ -1472,7 +1792,21 @@ class AdminController extends Controller
             'last_login_ms' => 0,
             'created_at_ms' => $now,
             'updated_at_ms' => $now,
-        ]);
+        ];
+        DB::table('app_users')->insert($userInsert);
+
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'CREATE',
+            'user',
+            $userId,
+            "{$userInsert['name']} ({$email})",
+            count($bizIds) === 1 && $bizIds[0] !== '*' ? $bizIds[0] : null,
+            null,
+            null,
+            $userInsert,
+            "Created staff/admin account {$userInsert['name']} ({$email})"
+        );
 
         return redirect()->route('admin.users')->with('success', 'Admin/staff account created. They can now sign in on the Android app.');
     }
@@ -1514,10 +1848,24 @@ class AdminController extends Controller
         }
 
         DB::table('app_users')->where('id', $id)->update($update);
+        $updatedUser = DB::table('app_users')->where('id', $id)->first();
+
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'UPDATE',
+            'user',
+            $id,
+            "{$update['name']} ({$email})",
+            count($bizIds) === 1 && $bizIds[0] !== '*' ? $bizIds[0] : null,
+            null,
+            $user,
+            $updatedUser
+        );
+
         return redirect()->route('admin.users')->with('success', 'User updated.');
     }
 
-    public function toggleUser(string $id): RedirectResponse
+    public function toggleUser(Request $request, string $id): RedirectResponse
     {
         if ($id === 'user-super-admin') {
             return back()->with('error', 'Cannot deactivate the primary Super Admin.');
@@ -1536,22 +1884,69 @@ class AdminController extends Controller
             DB::table('app_user_tokens')->where('user_id', $id)->delete();
         }
 
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'TOGGLE',
+            'user',
+            $id,
+            "{$user->name} ({$user->email})",
+            null,
+            null,
+            $user,
+            array_merge((array) $user, ['is_active' => $newActive]),
+            $newActive ? "Reactivated user {$user->name} ({$user->email})" : "Deactivated user {$user->name} ({$user->email}) and revoked sessions"
+        );
+
         return back()->with('success', $newActive ? 'User reactivated.' : 'User deactivated and mobile sessions revoked.');
     }
 
-    public function revokeUserTokens(string $id): RedirectResponse
+    public function revokeUserTokens(Request $request, string $id): RedirectResponse
     {
+        $user = DB::table('app_users')->where('id', $id)->first();
         DB::table('app_user_tokens')->where('user_id', $id)->delete();
+
+        if ($user) {
+            $this->audit->record(
+                $this->audit->actorFromAdminSession($request),
+                'REVOKE',
+                'user',
+                $id,
+                "{$user->name} ({$user->email})",
+                null,
+                null,
+                null,
+                null,
+                "Revoked all active mobile sessions for {$user->name} ({$user->email})"
+            );
+        }
+
         return back()->with('success', 'All mobile app sessions signed out for this user.');
     }
 
-    public function deleteUser(string $id): RedirectResponse
+    public function deleteUser(Request $request, string $id): RedirectResponse
     {
         if ($id === 'user-super-admin') {
             return back()->with('error', 'Cannot delete the primary Super Admin.');
         }
+        $user = DB::table('app_users')->where('id', $id)->first();
         DB::table('app_user_tokens')->where('user_id', $id)->delete();
         DB::table('app_users')->where('id', $id)->delete();
+
+        if ($user) {
+            $this->audit->record(
+                $this->audit->actorFromAdminSession($request),
+                'DELETE',
+                'user',
+                $id,
+                "{$user->name} ({$user->email})",
+                null,
+                null,
+                $user,
+                null,
+                "Deleted user account {$user->name} ({$user->email})"
+            );
+        }
+
         return redirect()->route('admin.users')->with('success', 'User deleted.');
     }
 
@@ -1881,5 +2276,183 @@ class AdminController extends Controller
             }
             fclose($out);
         }, 'business-manager-expenses-' . date('Y-m-d') . '.csv', ['Content-Type' => 'text/csv']);
+    }
+
+    // ---------- Activity Log & Deleted Records (Soft-Delete Recovery Module) ----------
+
+    public function auditLogs(Request $request): View
+    {
+        $this->rbac->ensureSeeded();
+        $this->audit->ensureTablesExist();
+
+        $businesses = $this->activeBusinesses();
+        $selectedBizId = $this->selectedBusinessId($request);
+        $activeTheme = $this->activeTheme($request, $businesses);
+
+        $tab = strtolower((string) $request->query('tab', 'logs'));
+        if (!in_array($tab, ['logs', 'deleted'], true)) {
+            $tab = 'logs';
+        }
+
+        $actionFilter = strtoupper(trim((string) $request->query('action', 'ALL')));
+        $entityFilter = strtolower(trim((string) $request->query('entity_type', 'all')));
+        $sourceFilter = strtoupper(trim((string) $request->query('source', 'ALL')));
+        $search = trim((string) $request->query('q', ''));
+        $dateFrom = trim((string) $request->query('date_from', ''));
+        $dateTo = trim((string) $request->query('date_to', ''));
+
+        $baseQuery = DB::table('audit_logs');
+        if ($selectedBizId !== '') {
+            $baseQuery->where('business_id', $selectedBizId);
+        }
+
+        $totalLoggedCount = (clone $baseQuery)->count();
+        $editsCount = (clone $baseQuery)->where('action', 'UPDATE')->count();
+        $deletionsCount = (clone $baseQuery)->where('action', 'DELETE')->count();
+        $activeActorsCount = (clone $baseQuery)->where('actor_name', '!=', '')->distinct('actor_email')->count('actor_email');
+
+        $logsQuery = clone $baseQuery;
+        if ($actionFilter !== '' && $actionFilter !== 'ALL') {
+            $logsQuery->where('action', $actionFilter);
+        }
+        if ($entityFilter !== '' && $entityFilter !== 'all') {
+            $logsQuery->where('entity_type', $entityFilter);
+        }
+        if ($sourceFilter !== '' && $sourceFilter !== 'ALL') {
+            $logsQuery->where('source', $sourceFilter);
+        }
+        if ($search !== '') {
+            $logsQuery->where(function ($q) use ($search) {
+                $q->where('actor_name', 'like', "%{$search}%")
+                    ->orWhere('actor_email', 'like', "%{$search}%")
+                    ->orWhere('actor_role', 'like', "%{$search}%")
+                    ->orWhere('entity_label', 'like', "%{$search}%")
+                    ->orWhere('business_name', 'like', "%{$search}%")
+                    ->orWhere('summary', 'like', "%{$search}%");
+            });
+        }
+        if ($dateFrom !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+            $logsQuery->where('created_at_ms', '>=', Carbon::parse($dateFrom)->startOfDay()->getTimestampMs());
+        }
+        if ($dateTo !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+            $logsQuery->where('created_at_ms', '<=', Carbon::parse($dateTo)->endOfDay()->getTimestampMs());
+        }
+
+        $logs = $logsQuery->orderByDesc('created_at_ms')->orderByDesc('id')->paginate(50)->withQueryString();
+
+        $softDeletedMap = $this->audit->getSoftDeletedLookupMap();
+        $allDeletedForBadge = $this->audit->getDeletedRecords($selectedBizId !== '' ? $selectedBizId : null, 'all', '');
+        $recoverableDeletedCount = $allDeletedForBadge->count();
+
+        $deletedRecords = $tab === 'deleted'
+            ? $this->audit->getDeletedRecords(
+                $selectedBizId !== '' ? $selectedBizId : null,
+                $entityFilter !== '' ? $entityFilter : 'all',
+                $search
+            )
+            : $allDeletedForBadge;
+
+        return view('admin.audit_logs', compact(
+            'businesses', 'selectedBizId', 'activeTheme',
+            'tab', 'actionFilter', 'entityFilter', 'sourceFilter', 'search', 'dateFrom', 'dateTo',
+            'totalLoggedCount', 'editsCount', 'deletionsCount', 'activeActorsCount', 'recoverableDeletedCount',
+            'logs', 'deletedRecords', 'softDeletedMap'
+        ));
+    }
+
+    public function restoreDeletedRecord(Request $request, string $entityType, string $id): RedirectResponse
+    {
+        $actor = $this->audit->actorFromAdminSession($request);
+        $result = $this->audit->restoreRecord($entityType, $id, $actor);
+
+        if (!$result['ok']) {
+            return back()->with('error', $result['message']);
+        }
+
+        return back()->with('success', $result['message']);
+    }
+
+    public function exportAuditLogsCsv(Request $request): StreamedResponse
+    {
+        $this->audit->ensureTablesExist();
+        $selectedBizId = $this->selectedBusinessId($request);
+        $actionFilter = strtoupper(trim((string) $request->query('action', 'ALL')));
+        $entityFilter = strtolower(trim((string) $request->query('entity_type', 'all')));
+        $sourceFilter = strtoupper(trim((string) $request->query('source', 'ALL')));
+        $search = trim((string) $request->query('q', ''));
+        $dateFrom = trim((string) $request->query('date_from', ''));
+        $dateTo = trim((string) $request->query('date_to', ''));
+
+        $query = DB::table('audit_logs');
+        if ($selectedBizId !== '') {
+            $query->where('business_id', $selectedBizId);
+        }
+        if ($actionFilter !== '' && $actionFilter !== 'ALL') {
+            $query->where('action', $actionFilter);
+        }
+        if ($entityFilter !== '' && $entityFilter !== 'all') {
+            $query->where('entity_type', $entityFilter);
+        }
+        if ($sourceFilter !== '' && $sourceFilter !== 'ALL') {
+            $query->where('source', $sourceFilter);
+        }
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('actor_name', 'like', "%{$search}%")
+                    ->orWhere('actor_email', 'like', "%{$search}%")
+                    ->orWhere('actor_role', 'like', "%{$search}%")
+                    ->orWhere('entity_label', 'like', "%{$search}%")
+                    ->orWhere('business_name', 'like', "%{$search}%")
+                    ->orWhere('summary', 'like', "%{$search}%");
+            });
+        }
+        if ($dateFrom !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
+            $query->where('created_at_ms', '>=', Carbon::parse($dateFrom)->startOfDay()->getTimestampMs());
+        }
+        if ($dateTo !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
+            $query->where('created_at_ms', '<=', Carbon::parse($dateTo)->endOfDay()->getTimestampMs());
+        }
+
+        $rows = $query->orderByDesc('created_at_ms')->limit(5000)->get();
+
+        return response()->streamDownload(function () use ($rows) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, [
+                'Date & Time', 'Business', 'Action', 'Module', 'Record Name',
+                'User Name', 'User Email', 'Role', 'Source', 'Device ID', 'IP Address', 'Summary', 'Changed Fields',
+            ]);
+            foreach ($rows as $row) {
+                $dt = $row->created_at_ms > 0
+                    ? Carbon::createFromTimestampMs((int) $row->created_at_ms)->format('Y-m-d H:i:s')
+                    : '';
+                $changesText = '';
+                if (!empty($row->changes_json)) {
+                    $decoded = json_decode((string) $row->changes_json, true);
+                    if (is_array($decoded)) {
+                        $parts = [];
+                        foreach ($decoded as $ch) {
+                            $parts[] = ($ch['label'] ?? $ch['field'] ?? '') . ': ' . ($ch['old'] ?? '') . ' -> ' . ($ch['new'] ?? '');
+                        }
+                        $changesText = implode(' | ', $parts);
+                    }
+                }
+                fputcsv($out, [
+                    $dt,
+                    $row->business_name,
+                    $row->action,
+                    strtoupper((string) $row->entity_type),
+                    $row->entity_label,
+                    $row->actor_name,
+                    $row->actor_email,
+                    $row->actor_role,
+                    $row->source,
+                    $row->device_id,
+                    $row->ip_address,
+                    $row->summary,
+                    $changesText,
+                ]);
+            }
+            fclose($out);
+        }, 'business-manager-audit-log-' . date('Y-m-d') . '.csv', ['Content-Type' => 'text/csv']);
     }
 }

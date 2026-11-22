@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AuditLogService;
 use App\Services\RbacService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -10,8 +11,10 @@ use Illuminate\Support\Facades\Schema;
 
 class SyncController extends Controller
 {
-    public function __construct(private readonly RbacService $rbac)
-    {
+    public function __construct(
+        private readonly RbacService $rbac,
+        private readonly AuditLogService $audit
+    ) {
     }
 
     private function nowMs(): int
@@ -48,14 +51,17 @@ class SyncController extends Controller
         }
 
         $user = $auth['user'];
+        $actor = $this->audit->actorFromApiUser($user, $request);
         $serverTime = $this->rbac->nowMs();
         $hasTaxPresetsCol = Schema::hasColumn('businesses', 'tax_presets_json');
         $hasPricingRulesCol = Schema::hasColumn('businesses', 'pricing_rules_json');
         $hasCustomersTable = Schema::hasTable('customers');
         $hasInvoiceCustomerCol = Schema::hasColumn('invoices', 'customer_id');
 
+        $this->audit->ensureTablesExist();
+
         DB::transaction(function () use (
-            $request, $serverTime, $user, $hasTaxPresetsCol, $hasPricingRulesCol, $hasCustomersTable, $hasInvoiceCustomerCol
+            $request, $serverTime, $user, $actor, $hasTaxPresetsCol, $hasPricingRulesCol, $hasCustomersTable, $hasInvoiceCustomerCol
         ) {
             foreach ($request->input('businesses', []) as $b) {
                 $bizId = (string) ($b['id'] ?? '');
@@ -105,6 +111,31 @@ class SyncController extends Controller
                 }
 
                 DB::table('businesses')->updateOrInsert(['id' => $bizId], $bizPayload);
+
+                $bizLabel = $bizPayload['name'] ?: ($existing->name ?? $bizId);
+                $incomingDeleted = (bool) $bizPayload['is_deleted'];
+                if (!$existing) {
+                    $this->audit->record(
+                        $actor,
+                        $incomingDeleted ? 'DELETE' : 'CREATE',
+                        'business',
+                        $bizId,
+                        $bizLabel,
+                        $bizId,
+                        $bizLabel,
+                        null,
+                        $bizPayload
+                    );
+                } elseif (!(bool) $existing->is_deleted && $incomingDeleted) {
+                    $this->audit->record($actor, 'DELETE', 'business', $bizId, $bizLabel, $bizId, $bizLabel, $existing, $bizPayload);
+                } elseif ((bool) $existing->is_deleted && !$incomingDeleted) {
+                    $this->audit->record($actor, 'RESTORE', 'business', $bizId, $bizLabel, $bizId, $bizLabel, $existing, $bizPayload);
+                } else {
+                    $changes = $this->audit->diffSnapshots($existing, $bizPayload);
+                    if (!empty($changes)) {
+                        $this->audit->record($actor, 'UPDATE', 'business', $bizId, $bizLabel, $bizId, $bizLabel, $existing, $bizPayload, null, $changes);
+                    }
+                }
             }
 
             if ($hasCustomersTable) {
@@ -113,7 +144,8 @@ class SyncController extends Controller
                     if (!$this->rbac->canAccessBusiness($user, $bizId)) {
                         continue;
                     }
-                    $existing = DB::table('customers')->where('id', $c['id'])->first();
+                    $custId = (string) $c['id'];
+                    $existing = DB::table('customers')->where('id', $custId)->first();
                     $incomingUpdated = (int) ($c['updatedAt'] ?? $serverTime);
                     if ($existing && (int) $existing->updated_at_ms > $incomingUpdated) {
                         continue;
@@ -121,26 +153,40 @@ class SyncController extends Controller
                     $perfId = (string) (($c['performedById'] ?? '') ?: ($user['id'] ?? ''));
                     $perfName = (string) (($c['performedByName'] ?? '') ?: ($user['name'] ?? ''));
 
-                    DB::table('customers')->updateOrInsert(
-                        ['id' => (string) $c['id']],
-                        [
-                            'business_id' => $bizId,
-                            'name' => (string) ($c['name'] ?? ''),
-                            'phone' => (string) ($c['phone'] ?? ''),
-                            'email' => (string) ($c['email'] ?? ''),
-                            'address' => (string) ($c['address'] ?? ''),
-                            'pricing_tier' => (string) ($c['pricingTier'] ?? 'RETAIL'),
-                            'credit_limit' => (float) ($c['creditLimit'] ?? 0),
-                            'opening_balance' => (float) ($c['openingBalance'] ?? 0),
-                            'notes' => (string) ($c['notes'] ?? ''),
-                            'performed_by_id' => $perfId,
-                            'performed_by_name' => $perfName,
-                            'created_at_ms' => (int) ($c['createdAt'] ?? $serverTime),
-                            'updated_at_ms' => $incomingUpdated,
-                            'server_modified_at_ms' => $serverTime,
-                            'is_deleted' => (bool) ($c['isDeleted'] ?? false),
-                        ]
-                    );
+                    $custPayload = [
+                        'business_id' => $bizId,
+                        'name' => (string) ($c['name'] ?? ''),
+                        'phone' => (string) ($c['phone'] ?? ''),
+                        'email' => (string) ($c['email'] ?? ''),
+                        'address' => (string) ($c['address'] ?? ''),
+                        'pricing_tier' => (string) ($c['pricingTier'] ?? 'RETAIL'),
+                        'credit_limit' => (float) ($c['creditLimit'] ?? 0),
+                        'opening_balance' => (float) ($c['openingBalance'] ?? 0),
+                        'notes' => (string) ($c['notes'] ?? ''),
+                        'performed_by_id' => $perfId,
+                        'performed_by_name' => $perfName,
+                        'created_at_ms' => (int) ($c['createdAt'] ?? $serverTime),
+                        'updated_at_ms' => $incomingUpdated,
+                        'server_modified_at_ms' => $serverTime,
+                        'is_deleted' => (bool) ($c['isDeleted'] ?? false),
+                    ];
+
+                    DB::table('customers')->updateOrInsert(['id' => $custId], $custPayload);
+
+                    $custLabel = $custPayload['name'] ?: ($existing->name ?? $custId);
+                    $incomingDeleted = (bool) $custPayload['is_deleted'];
+                    if (!$existing) {
+                        $this->audit->record($actor, $incomingDeleted ? 'DELETE' : 'CREATE', 'customer', $custId, $custLabel, $bizId, null, null, $custPayload);
+                    } elseif (!(bool) $existing->is_deleted && $incomingDeleted) {
+                        $this->audit->record($actor, 'DELETE', 'customer', $custId, $custLabel, $bizId, null, $existing, $custPayload);
+                    } elseif ((bool) $existing->is_deleted && !$incomingDeleted) {
+                        $this->audit->record($actor, 'RESTORE', 'customer', $custId, $custLabel, $bizId, null, $existing, $custPayload);
+                    } else {
+                        $changes = $this->audit->diffSnapshots($existing, $custPayload);
+                        if (!empty($changes)) {
+                            $this->audit->record($actor, 'UPDATE', 'customer', $custId, $custLabel, $bizId, null, $existing, $custPayload, null, $changes);
+                        }
+                    }
                 }
             }
 
@@ -149,7 +195,8 @@ class SyncController extends Controller
                 if (!$this->rbac->canAccessBusiness($user, $bizId)) {
                     continue;
                 }
-                $existing = DB::table('products')->where('id', $p['id'])->first();
+                $prodId = (string) $p['id'];
+                $existing = DB::table('products')->where('id', $prodId)->first();
                 $incomingUpdated = (int) ($p['updatedAt'] ?? $serverTime);
                 if ($existing && (int) $existing->updated_at_ms > $incomingUpdated) {
                     continue;
@@ -157,31 +204,72 @@ class SyncController extends Controller
                 $perfId = (string) (($p['performedById'] ?? '') ?: ($user['id'] ?? ''));
                 $perfName = (string) (($p['performedByName'] ?? '') ?: ($user['name'] ?? ''));
 
-                DB::table('products')->updateOrInsert(
-                    ['id' => (string) $p['id']],
-                    [
-                        'business_id' => $bizId,
-                        'name' => (string) ($p['name'] ?? ''),
-                        'brand' => (string) ($p['brand'] ?? ''),
-                        'category' => (string) ($p['category'] ?? 'General'),
-                        'pack_size' => (string) ($p['packSize'] ?? ''),
-                        'barcode' => (string) ($p['barcode'] ?? ''),
-                        'batch_number' => (string) ($p['batchNumber'] ?? ''),
-                        'expiry_date_millis' => (int) ($p['expiryDateMillis'] ?? 0),
-                        'stock_qty' => (int) ($p['stockQty'] ?? 0),
-                        'low_stock_threshold' => (int) ($p['lowStockThreshold'] ?? 10),
-                        'purchase_price' => (float) ($p['purchasePrice'] ?? 0),
-                        'mrp_price' => (float) ($p['mrpPrice'] ?? 0),
-                        'distributor_price' => (float) ($p['distributorPrice'] ?? 0),
-                        'wholesaler_price' => (float) ($p['wholesalerPrice'] ?? 0),
-                        'retail_price' => (float) ($p['retailPrice'] ?? 0),
-                        'performed_by_id' => $perfId,
-                        'performed_by_name' => $perfName,
-                        'updated_at_ms' => $incomingUpdated,
-                        'server_modified_at_ms' => $serverTime,
-                        'is_deleted' => (bool) ($p['isDeleted'] ?? false),
-                    ]
-                );
+                $prodPayload = [
+                    'business_id' => $bizId,
+                    'name' => (string) ($p['name'] ?? ''),
+                    'brand' => (string) ($p['brand'] ?? ''),
+                    'category' => (string) ($p['category'] ?? 'General'),
+                    'pack_size' => (string) ($p['packSize'] ?? ''),
+                    'barcode' => (string) ($p['barcode'] ?? ''),
+                    'batch_number' => (string) ($p['batchNumber'] ?? ''),
+                    'expiry_date_millis' => (int) ($p['expiryDateMillis'] ?? 0),
+                    'stock_qty' => (int) ($p['stockQty'] ?? 0),
+                    'low_stock_threshold' => (int) ($p['lowStockThreshold'] ?? 10),
+                    'purchase_price' => (float) ($p['purchasePrice'] ?? 0),
+                    'mrp_price' => (float) ($p['mrpPrice'] ?? 0),
+                    'distributor_price' => (float) ($p['distributorPrice'] ?? 0),
+                    'wholesaler_price' => (float) ($p['wholesalerPrice'] ?? 0),
+                    'retail_price' => (float) ($p['retailPrice'] ?? 0),
+                    'performed_by_id' => $perfId,
+                    'performed_by_name' => $perfName,
+                    'updated_at_ms' => $incomingUpdated,
+                    'server_modified_at_ms' => $serverTime,
+                    'is_deleted' => (bool) ($p['isDeleted'] ?? false),
+                ];
+
+                DB::table('products')->updateOrInsert(['id' => $prodId], $prodPayload);
+
+                $prodLabel = $prodPayload['name'] ?: ($existing->name ?? $prodId);
+                $incomingDeleted = (bool) $prodPayload['is_deleted'];
+                if (!$existing) {
+                    $this->audit->record(
+                        $actor,
+                        $incomingDeleted ? 'DELETE' : 'CREATE',
+                        'product',
+                        $prodId,
+                        $prodLabel,
+                        $bizId,
+                        null,
+                        null,
+                        $prodPayload,
+                        "Added product '{$prodLabel}' (Stock: {$prodPayload['stock_qty']}, Retail: " . number_format($prodPayload['retail_price'], 0) . ')'
+                    );
+                } elseif (!(bool) $existing->is_deleted && $incomingDeleted) {
+                    $this->audit->record(
+                        $actor,
+                        'DELETE',
+                        'product',
+                        $prodId,
+                        $prodLabel,
+                        $bizId,
+                        null,
+                        $existing,
+                        $prodPayload,
+                        "Deleted product '{$prodLabel}' (Stock: {$existing->stock_qty}, Retail: " . number_format((float) $existing->retail_price, 0) . ')'
+                    );
+                } elseif ((bool) $existing->is_deleted && !$incomingDeleted) {
+                    $this->audit->record($actor, 'RESTORE', 'product', $prodId, $prodLabel, $bizId, null, $existing, $prodPayload);
+                } else {
+                    $changes = $this->audit->diffSnapshots($existing, $prodPayload);
+                    if (!empty($changes)) {
+                        $isStockOnly = count($changes) === 1 && $changes[0]['field'] === 'stock_qty';
+                        $action = $isStockOnly ? 'STOCK_ADJUST' : 'UPDATE';
+                        $summary = $isStockOnly
+                            ? "Stock changed for '{$prodLabel}': {$existing->stock_qty} -> {$prodPayload['stock_qty']}"
+                            : null;
+                        $this->audit->record($actor, $action, 'product', $prodId, $prodLabel, $bizId, null, $existing, $prodPayload, $summary, $changes);
+                    }
+                }
             }
 
             foreach ($request->input('invoices', []) as $inv) {
@@ -189,7 +277,8 @@ class SyncController extends Controller
                 if (!$this->rbac->canAccessBusiness($user, $bizId)) {
                     continue;
                 }
-                $existing = DB::table('invoices')->where('id', $inv['id'])->first();
+                $invId = (string) $inv['id'];
+                $existing = DB::table('invoices')->where('id', $invId)->first();
                 $incomingUpdated = (int) ($inv['updatedAt'] ?? $serverTime);
                 if ($existing && (int) $existing->updated_at_ms > $incomingUpdated) {
                     continue;
@@ -227,14 +316,15 @@ class SyncController extends Controller
                     $invPayload['customer_id'] = (string) ($inv['customerId'] ?? '');
                 }
 
-                DB::table('invoices')->updateOrInsert(['id' => (string) $inv['id']], $invPayload);
+                DB::table('invoices')->updateOrInsert(['id' => $invId], $invPayload);
 
                 $hasItemCostCol = Schema::hasColumn('invoice_items', 'cost_price');
-                DB::table('invoice_items')->where('invoice_id', $inv['id'])->delete();
-                foreach ($inv['items'] ?? [] as $item) {
+                DB::table('invoice_items')->where('invoice_id', $invId)->delete();
+                $itemsList = $inv['items'] ?? [];
+                foreach ($itemsList as $item) {
                     $itemRow = [
                         'id' => (string) $item['id'],
-                        'invoice_id' => (string) $inv['id'],
+                        'invoice_id' => $invId,
                         'product_id' => (string) ($item['productId'] ?? ''),
                         'product_name' => (string) ($item['productName'] ?? ''),
                         'pack_size' => (string) ($item['packSize'] ?? ''),
@@ -248,6 +338,76 @@ class SyncController extends Controller
                     }
                     DB::table('invoice_items')->insert($itemRow);
                 }
+
+                $invLabel = $invPayload['invoice_number'] ?: $invId;
+                $incomingDeleted = (bool) $invPayload['is_deleted'];
+                $incomingReturned = (bool) $invPayload['is_returned'];
+                $itemCount = count($itemsList);
+                if (!$existing) {
+                    $this->audit->record(
+                        $actor,
+                        $incomingDeleted ? 'DELETE' : 'CREATE',
+                        'invoice',
+                        $invId,
+                        $invLabel,
+                        $bizId,
+                        null,
+                        null,
+                        $invPayload,
+                        "POS Sale {$invLabel} for {$invPayload['customer_name']} ({$itemCount} items, Total: " . number_format($invPayload['grand_total'], 0) . ", {$invPayload['payment_status']})"
+                    );
+                } elseif (!(bool) $existing->is_deleted && $incomingDeleted) {
+                    $this->audit->record(
+                        $actor,
+                        'DELETE',
+                        'invoice',
+                        $invId,
+                        $invLabel,
+                        $bizId,
+                        null,
+                        $existing,
+                        $invPayload,
+                        "Deleted invoice {$invLabel} (Customer: {$existing->customer_name}, Total: " . number_format((float) $existing->grand_total, 0) . ')'
+                    );
+                } elseif ((bool) $existing->is_deleted && !$incomingDeleted) {
+                    $this->audit->record($actor, 'RESTORE', 'invoice', $invId, $invLabel, $bizId, null, $existing, $invPayload);
+                } elseif (!(bool) $existing->is_returned && $incomingReturned) {
+                    $changes = $this->audit->diffSnapshots($existing, $invPayload);
+                    $this->audit->record(
+                        $actor,
+                        'RETURN',
+                        'invoice',
+                        $invId,
+                        $invLabel,
+                        $bizId,
+                        null,
+                        $existing,
+                        $invPayload,
+                        "Returned sale {$invLabel} (Customer: {$invPayload['customer_name']}, Total: " . number_format($invPayload['grand_total'], 0) . ')',
+                        $changes
+                    );
+                } elseif ((float) $invPayload['amount_paid'] > (float) $existing->amount_paid + 0.001) {
+                    $deltaPaid = (float) $invPayload['amount_paid'] - (float) $existing->amount_paid;
+                    $changes = $this->audit->diffSnapshots($existing, $invPayload);
+                    $this->audit->record(
+                        $actor,
+                        'PAYMENT',
+                        'invoice',
+                        $invId,
+                        $invLabel,
+                        $bizId,
+                        null,
+                        $existing,
+                        $invPayload,
+                        "Collected payment +" . number_format($deltaPaid, 0) . " on {$invLabel} (Status: {$invPayload['payment_status']}, Due: " . number_format($invPayload['balance_due'], 0) . ')',
+                        $changes
+                    );
+                } else {
+                    $changes = $this->audit->diffSnapshots($existing, $invPayload);
+                    if (!empty($changes)) {
+                        $this->audit->record($actor, 'UPDATE', 'invoice', $invId, $invLabel, $bizId, null, $existing, $invPayload, null, $changes);
+                    }
+                }
             }
 
             foreach ($request->input('expenses', []) as $e) {
@@ -255,7 +415,8 @@ class SyncController extends Controller
                 if (!$this->rbac->canAccessBusiness($user, $bizId)) {
                     continue;
                 }
-                $existing = DB::table('expenses')->where('id', $e['id'])->first();
+                $expId = (string) $e['id'];
+                $existing = DB::table('expenses')->where('id', $expId)->first();
                 $incomingUpdated = (int) ($e['updatedAt'] ?? $serverTime);
                 if ($existing && (int) $existing->updated_at_ms > $incomingUpdated) {
                     continue;
@@ -263,24 +424,60 @@ class SyncController extends Controller
                 $perfId = (string) (($e['performedById'] ?? '') ?: ($user['id'] ?? ''));
                 $perfName = (string) (($e['performedByName'] ?? '') ?: ($user['name'] ?? ''));
 
-                DB::table('expenses')->updateOrInsert(
-                    ['id' => (string) $e['id']],
-                    [
-                        'business_id' => $bizId,
-                        'title' => (string) ($e['title'] ?? ''),
-                        'category' => (string) ($e['category'] ?? 'Other'),
-                        'amount' => (float) ($e['amount'] ?? 0),
-                        'payment_method' => (string) ($e['paymentMethod'] ?? 'Cash'),
-                        'payee' => (string) ($e['payee'] ?? ''),
-                        'notes' => (string) ($e['notes'] ?? ''),
-                        'performed_by_id' => $perfId,
-                        'performed_by_name' => $perfName,
-                        'expense_date_millis' => (int) ($e['expenseDateMillis'] ?? $serverTime),
-                        'updated_at_ms' => $incomingUpdated,
-                        'server_modified_at_ms' => $serverTime,
-                        'is_deleted' => (bool) ($e['isDeleted'] ?? false),
-                    ]
-                );
+                $expPayload = [
+                    'business_id' => $bizId,
+                    'title' => (string) ($e['title'] ?? ''),
+                    'category' => (string) ($e['category'] ?? 'Other'),
+                    'amount' => (float) ($e['amount'] ?? 0),
+                    'payment_method' => (string) ($e['paymentMethod'] ?? 'Cash'),
+                    'payee' => (string) ($e['payee'] ?? ''),
+                    'notes' => (string) ($e['notes'] ?? ''),
+                    'performed_by_id' => $perfId,
+                    'performed_by_name' => $perfName,
+                    'expense_date_millis' => (int) ($e['expenseDateMillis'] ?? $serverTime),
+                    'updated_at_ms' => $incomingUpdated,
+                    'server_modified_at_ms' => $serverTime,
+                    'is_deleted' => (bool) ($e['isDeleted'] ?? false),
+                ];
+
+                DB::table('expenses')->updateOrInsert(['id' => $expId], $expPayload);
+
+                $expLabel = $expPayload['title'] ?: ($existing->title ?? $expId);
+                $incomingDeleted = (bool) $expPayload['is_deleted'];
+                if (!$existing) {
+                    $this->audit->record(
+                        $actor,
+                        $incomingDeleted ? 'DELETE' : 'CREATE',
+                        'expense',
+                        $expId,
+                        $expLabel,
+                        $bizId,
+                        null,
+                        null,
+                        $expPayload,
+                        "Added expense '{$expLabel}' (" . number_format($expPayload['amount'], 0) . ", {$expPayload['category']})"
+                    );
+                } elseif (!(bool) $existing->is_deleted && $incomingDeleted) {
+                    $this->audit->record(
+                        $actor,
+                        'DELETE',
+                        'expense',
+                        $expId,
+                        $expLabel,
+                        $bizId,
+                        null,
+                        $existing,
+                        $expPayload,
+                        "Deleted expense '{$expLabel}' (" . number_format((float) $existing->amount, 0) . ", {$existing->category})"
+                    );
+                } elseif ((bool) $existing->is_deleted && !$incomingDeleted) {
+                    $this->audit->record($actor, 'RESTORE', 'expense', $expId, $expLabel, $bizId, null, $existing, $expPayload);
+                } else {
+                    $changes = $this->audit->diffSnapshots($existing, $expPayload);
+                    if (!empty($changes)) {
+                        $this->audit->record($actor, 'UPDATE', 'expense', $expId, $expLabel, $bizId, null, $existing, $expPayload, null, $changes);
+                    }
+                }
             }
         });
 

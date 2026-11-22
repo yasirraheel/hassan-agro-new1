@@ -402,8 +402,12 @@ class HassanAgroRepository(
         )
     }
 
-    suspend fun deleteCustomer(customerId: String) {
-        customerDao.softDelete(customerId)
+    suspend fun deleteCustomer(customerId: String, performedById: String = "", performedByName: String = "") {
+        customerDao.softDelete(
+            id = customerId,
+            performedById = performedById,
+            performedByName = performedByName
+        )
     }
 
     suspend fun findProductByBarcode(businessId: String, barcode: String): ProductEntity? =
@@ -446,8 +450,12 @@ class HassanAgroRepository(
         return updated
     }
 
-    suspend fun deleteProduct(productId: String) {
-        productDao.softDelete(productId)
+    suspend fun deleteProduct(productId: String, performedById: String = "", performedByName: String = "") {
+        productDao.softDelete(
+            id = productId,
+            performedById = performedById,
+            performedByName = performedByName
+        )
     }
 
     suspend fun nextInvoiceNumber(business: BusinessEntity): String {
@@ -546,8 +554,12 @@ class HassanAgroRepository(
         )
     }
 
-    suspend fun deleteExpense(expenseId: String) {
-        expenseDao.softDelete(expenseId)
+    suspend fun deleteExpense(expenseId: String, performedById: String = "", performedByName: String = "") {
+        expenseDao.softDelete(
+            id = expenseId,
+            performedById = performedById,
+            performedByName = performedByName
+        )
     }
 
     suspend fun setAutoSyncEnabled(enabled: Boolean) {

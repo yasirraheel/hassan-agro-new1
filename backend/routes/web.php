@@ -64,6 +64,11 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/users/{id}/revoke-tokens', [AdminController::class, 'revokeUserTokens'])->name('users.revoke');
         Route::delete('/users/{id}', [AdminController::class, 'deleteUser'])->name('users.delete');
 
+        // Activity Log & Deleted Records (Soft-Delete Recovery)
+        Route::get('/audit-logs', [AdminController::class, 'auditLogs'])->name('audit');
+        Route::get('/audit-logs/export/csv', [AdminController::class, 'exportAuditLogsCsv'])->name('audit.export');
+        Route::post('/audit-logs/restore/{entityType}/{id}', [AdminController::class, 'restoreDeletedRecord'])->name('audit.restore');
+
         // Reports & App Sync Settings
         Route::get('/reports', [AdminController::class, 'reports'])->name('reports');
         Route::get('/settings', [AdminController::class, 'settings'])->name('settings');

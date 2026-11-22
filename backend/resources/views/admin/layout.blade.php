@@ -11,7 +11,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>@yield('title', 'Admin Panel') — Business Manager</title>
+    <title>@yield('title', 'Admin Panel') - Business Manager</title>
     <script>
         (function() {
             try {
@@ -508,7 +508,8 @@
         <a href="{{ route('admin.expenses') }}" class="nav-link {{ request()->routeIs('admin.expenses*') ? 'active' : '' }}">💸 Expenses</a>
         <a href="{{ route('admin.reports') }}" class="nav-link {{ request()->routeIs('admin.reports*') ? 'active' : '' }}">📈 Monthly P&amp;L Reports</a>
 
-        <div class="nav-section">Access Control</div>
+        <div class="nav-section">Access Control &amp; Audit</div>
+        <a href="{{ route('admin.audit') }}" class="nav-link {{ request()->routeIs('admin.audit*') ? 'active' : '' }}">🛡️ Activity Log &amp; Deleted</a>
         <a href="{{ route('admin.users') }}" class="nav-link {{ request()->routeIs('admin.users*') ? 'active' : '' }}">👥 Admins &amp; Staff</a>
         <a href="{{ route('admin.roles') }}" class="nav-link {{ request()->routeIs('admin.roles*') ? 'active' : '' }}">🔐 Roles &amp; Permissions</a>
         <a href="{{ route('admin.settings') }}" class="nav-link {{ request()->routeIs('admin.settings*') ? 'active' : '' }}">⚙️ Sync Settings</a>

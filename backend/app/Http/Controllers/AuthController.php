@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AuditLogService;
 use App\Services\RbacService;
 use App\Services\SmtpOtpService;
 use Illuminate\Http\JsonResponse;
@@ -14,7 +15,8 @@ class AuthController extends Controller
 {
     public function __construct(
         private readonly RbacService $rbac,
-        private readonly SmtpOtpService $smtpOtp
+        private readonly SmtpOtpService $smtpOtp,
+        private readonly AuditLogService $audit
     ) {
     }
 
@@ -108,15 +110,42 @@ class AuthController extends Controller
 
             $this->smtpOtp->markUserEmailVerified((string) $user->id, $email);
             $user = DB::table('app_users')->where('id', $user->id)->first();
+            $verifiedPayload = $this->rbac->formatUserPayload($user);
+            $this->audit->record(
+                $this->audit->actorFromApiUser($verifiedPayload, $request),
+                'VERIFY',
+                'auth',
+                (string) $user->id,
+                "{$user->name} ({$user->email})",
+                $biz ? (string) $biz->id : null,
+                $bizName,
+                null,
+                null,
+                "Verified account email via OTP during sign-in"
+            );
         }
 
         $token = $this->rbac->issueToken((string) $user->id, $deviceId);
+        $userPayload = $this->rbac->formatUserPayload($user);
+        $primaryBiz = $this->findPrimaryBusinessForUser($user);
+        $this->audit->record(
+            $this->audit->actorFromApiUser($userPayload, $request),
+            'LOGIN',
+            'auth',
+            (string) $user->id,
+            "{$user->name} ({$user->email})",
+            $primaryBiz ? (string) $primaryBiz->id : null,
+            $primaryBiz ? (string) $primaryBiz->name : null,
+            null,
+            null,
+            "Signed in from Android app" . ($deviceId !== '' ? " (Device: {$deviceId})" : '')
+        );
 
         return response()->json([
             'success' => true,
             'message' => 'Signed in successfully.',
             'token' => $token,
-            'user' => $this->rbac->formatUserPayload($user),
+            'user' => $userPayload,
             'serverTime' => $this->rbac->nowMs(),
         ]);
     }
@@ -329,12 +358,26 @@ class AuthController extends Controller
 
         $user = DB::table('app_users')->where('id', $userId)->first();
         $token = $this->rbac->issueToken($userId, $deviceId);
+        $userPayload = $this->rbac->formatUserPayload($user);
+
+        $this->audit->record(
+            $this->audit->actorFromApiUser($userPayload, $request),
+            'REGISTER',
+            'business',
+            $businessId,
+            $businessName,
+            $businessId,
+            $businessName,
+            null,
+            ['name' => $businessName, 'business_type' => $businessType, 'owner_email' => $email],
+            "Registered new business '{$businessName}' and owner account ({$email})"
+        );
 
         return response()->json([
             'success' => true,
             'message' => "Welcome! {$businessName} is ready.",
             'token' => $token,
-            'user' => $this->rbac->formatUserPayload($user),
+            'user' => $userPayload,
             'businessId' => $businessId,
             'serverTime' => $this->rbac->nowMs(),
         ], 201);

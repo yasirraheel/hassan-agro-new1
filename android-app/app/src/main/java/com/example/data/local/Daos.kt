@@ -56,8 +56,18 @@ interface CustomerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(customer: CustomerEntity)
 
-    @Query("UPDATE customers SET isDeleted = 1, updatedAt = :timestamp, syncStatus = 'PENDING' WHERE id = :id")
-    suspend fun softDelete(id: String, timestamp: Long = System.currentTimeMillis())
+    @Query(
+        "UPDATE customers SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = 'PENDING' WHERE id = :id"
+    )
+    suspend fun softDelete(
+        id: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = ""
+    )
 
     @Query("SELECT * FROM customers WHERE syncStatus = 'PENDING'")
     suspend fun getPendingSync(): List<CustomerEntity>
@@ -102,8 +112,18 @@ interface ProductDao {
         performedByName: String = ""
     )
 
-    @Query("UPDATE products SET isDeleted = 1, updatedAt = :timestamp, syncStatus = 'PENDING' WHERE id = :id")
-    suspend fun softDelete(id: String, timestamp: Long = System.currentTimeMillis())
+    @Query(
+        "UPDATE products SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = 'PENDING' WHERE id = :id"
+    )
+    suspend fun softDelete(
+        id: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = ""
+    )
 
     @Query("SELECT * FROM products WHERE syncStatus = 'PENDING'")
     suspend fun getPendingSync(): List<ProductEntity>
@@ -238,8 +258,18 @@ interface ExpenseDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(expense: ExpenseEntity)
 
-    @Query("UPDATE expenses SET isDeleted = 1, updatedAt = :timestamp, syncStatus = 'PENDING' WHERE id = :id")
-    suspend fun softDelete(id: String, timestamp: Long = System.currentTimeMillis())
+    @Query(
+        "UPDATE expenses SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = 'PENDING' WHERE id = :id"
+    )
+    suspend fun softDelete(
+        id: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = ""
+    )
 
     @Query("SELECT * FROM expenses WHERE syncStatus = 'PENDING'")
     suspend fun getPendingSync(): List<ExpenseEntity>

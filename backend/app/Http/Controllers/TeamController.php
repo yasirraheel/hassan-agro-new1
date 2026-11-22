@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\AuditLogService;
 use App\Services\RbacService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -17,8 +18,10 @@ use Illuminate\Support\Str;
  */
 class TeamController extends Controller
 {
-    public function __construct(private readonly RbacService $rbac)
-    {
+    public function __construct(
+        private readonly RbacService $rbac,
+        private readonly AuditLogService $audit
+    ) {
     }
 
     private function authorizeOwner(Request $request, string $businessId): array|JsonResponse
@@ -200,6 +203,18 @@ class TeamController extends Controller
 
         DB::table('roles')->insert($payload);
 
+        $this->audit->record(
+            $this->audit->actorFromApiUser($ctx['user'], $request),
+            'CREATE',
+            'role',
+            $id,
+            $payload['name'],
+            $businessId,
+            (string) $ctx['business']->name,
+            null,
+            $payload
+        );
+
         return response()->json([
             'ok' => true,
             'id' => $id,
@@ -241,12 +256,25 @@ class TeamController extends Controller
             $chosen = ['view_dashboard'];
         }
 
-        DB::table('roles')->where('id', $id)->update([
+        $roleUpdate = [
             'name' => substr($name, 0, 100),
             'description' => substr($description, 0, 255),
             'permissions_json' => json_encode($chosen),
             'updated_at_ms' => $this->rbac->nowMs(),
-        ]);
+        ];
+        DB::table('roles')->where('id', $id)->update($roleUpdate);
+
+        $this->audit->record(
+            $this->audit->actorFromApiUser($ctx['user'], $request),
+            'UPDATE',
+            'role',
+            $id,
+            $roleUpdate['name'],
+            $businessId,
+            (string) $ctx['business']->name,
+            $role,
+            array_merge((array) $role, $roleUpdate)
+        );
 
         return response()->json(['ok' => true, 'id' => $id, 'message' => "Role '{$name}' updated."]);
     }
@@ -276,6 +304,20 @@ class TeamController extends Controller
         }
 
         DB::table('roles')->where('id', $id)->delete();
+
+        $this->audit->record(
+            $this->audit->actorFromApiUser($ctx['user'], $request),
+            'DELETE',
+            'role',
+            $id,
+            (string) $role->name,
+            $businessId,
+            (string) $ctx['business']->name,
+            $role,
+            null,
+            "Deleted custom role '{$role->name}'"
+        );
+
         return response()->json(['ok' => true, 'message' => 'Custom role deleted.']);
     }
 
@@ -335,7 +377,7 @@ class TeamController extends Controller
         }
 
         $userId = (string) Str::uuid();
-        DB::table('app_users')->insert([
+        $userInsert = [
             'id' => $userId,
             'name' => substr($name, 0, 150),
             'email' => $email,
@@ -346,7 +388,21 @@ class TeamController extends Controller
             'last_login_ms' => 0,
             'created_at_ms' => $now,
             'updated_at_ms' => $now,
-        ]);
+        ];
+        DB::table('app_users')->insert($userInsert);
+
+        $this->audit->record(
+            $this->audit->actorFromApiUser($ctx['user'], $request),
+            'CREATE',
+            'user',
+            $userId,
+            "{$userInsert['name']} ({$email})",
+            $businessId,
+            (string) $ctx['business']->name,
+            null,
+            $userInsert,
+            "Added team member {$userInsert['name']} ({$email})"
+        );
 
         return response()->json([
             'ok' => true,
@@ -436,6 +492,18 @@ class TeamController extends Controller
 
         DB::table('app_users')->where('id', $id)->update($update);
 
+        $this->audit->record(
+            $this->audit->actorFromApiUser($ctx['user'], $request),
+            'UPDATE',
+            'user',
+            $id,
+            "{$update['name']} ({$email})",
+            $businessId,
+            (string) $ctx['business']->name,
+            $target,
+            array_merge((array) $target, $update)
+        );
+
         return response()->json(['ok' => true, 'id' => $id, 'message' => "{$name} updated."]);
     }
 
@@ -469,6 +537,19 @@ class TeamController extends Controller
             DB::table('app_user_tokens')->where('user_id', $id)->delete();
         }
 
+        $this->audit->record(
+            $this->audit->actorFromApiUser($ctx['user'], $request),
+            'TOGGLE',
+            'user',
+            $id,
+            "{$target->name} ({$target->email})",
+            $businessId,
+            (string) $ctx['business']->name,
+            $target,
+            array_merge((array) $target, ['is_active' => $newActive]),
+            $newActive ? "Activated team member {$target->name} ({$target->email})" : "Deactivated team member {$target->name} ({$target->email})"
+        );
+
         return response()->json([
             'ok' => true,
             'isActive' => $newActive,
@@ -499,6 +580,19 @@ class TeamController extends Controller
 
         DB::table('app_user_tokens')->where('user_id', $id)->delete();
         DB::table('app_users')->where('id', $id)->delete();
+
+        $this->audit->record(
+            $this->audit->actorFromApiUser($ctx['user'], $request),
+            'DELETE',
+            'user',
+            $id,
+            "{$target->name} ({$target->email})",
+            $businessId,
+            (string) $ctx['business']->name,
+            $target,
+            null,
+            "Removed team member {$target->name} ({$target->email})"
+        );
 
         return response()->json(['ok' => true, 'message' => "{$target->name} removed."]);
     }
