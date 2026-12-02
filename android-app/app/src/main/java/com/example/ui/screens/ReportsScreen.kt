@@ -85,6 +85,7 @@ import com.example.util.ProfitLossCalculator
 import com.example.util.ShareHelper
 import kotlinx.coroutines.launch
 import java.io.File
+import androidx.compose.ui.unit.sp
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
@@ -869,7 +870,7 @@ fun ReportsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
-                            Button(
+                            Button(shape = RoundedCornerShape(12.dp), 
                                 onClick = {
                                     scope.launch {
                                         val pdf = onGenerateReportPdf(selectedYear, selectedMonth, allBusinessesScope)
@@ -1182,29 +1183,41 @@ private fun KpiCard(
     accent: Color,
     modifier: Modifier = Modifier
 ) {
+    // Mizan KPI card: accent bar across the top, uppercase muted label,
+    // bold ink value.
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(accent)
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = value,
-                style = MonoFigureMedium,
-                color = accent,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Text(
+                    text = label.uppercase(),
+                    fontSize = 10.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = value,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -1317,7 +1330,7 @@ private fun ExportCsvRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            OutlinedButton(
+            OutlinedButton(shape = RoundedCornerShape(12.dp), 
                 onClick = onSave,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 modifier = Modifier

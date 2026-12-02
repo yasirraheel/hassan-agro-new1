@@ -278,7 +278,7 @@ fun ExpensesScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Surface(
-                                            shape = RoundedCornerShape(6.dp),
+                                            shape = RoundedCornerShape(50),
                                             color = MaterialTheme.colorScheme.secondaryContainer
                                         ) {
                                             Text(
@@ -319,7 +319,7 @@ fun ExpensesScreen(
                                                         previewProofPair = expense.title to expense.proofImagePath!!
                                                     }
                                                     .testTag("expense_view_proof_${expense.id}"),
-                                                shape = RoundedCornerShape(6.dp),
+                                                shape = RoundedCornerShape(50),
                                                 color = MaterialTheme.colorScheme.primaryContainer
                                             ) {
                                                 Row(
@@ -451,7 +451,7 @@ private fun ExpenseEditorDialog(
         subtitle = business.name,
         onDismiss = onDismiss,
         bottomBar = {
-            Button(
+            Button(shape = RoundedCornerShape(12.dp), 
                 onClick = {
                     val amt = amountText.toDoubleOrNull()
                     if (title.isBlank() || amt == null || amt <= 0.0) {
@@ -533,7 +533,7 @@ private fun ExpenseEditorDialog(
             }
         }
 
-        OutlinedButton(
+        OutlinedButton(shape = RoundedCornerShape(12.dp), 
             onClick = { showDatePicker = true },
             modifier = Modifier
                 .fillMaxWidth()

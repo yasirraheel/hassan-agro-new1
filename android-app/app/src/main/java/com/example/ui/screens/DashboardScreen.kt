@@ -55,7 +55,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -113,7 +112,6 @@ fun DashboardScreen(
     onOpenInvoice: (InvoiceWithItems) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val activeTheme = LocalAppThemeOption.current
     val semantic = LocalSemanticColors.current
     val currency = activeBusiness.resolvedCurrency()
     var selectedDetailInvoice by remember { mutableStateOf<InvoiceWithItems?>(null) }
@@ -150,8 +148,6 @@ fun DashboardScreen(
         products.count { it.stockQty <= it.lowStockThreshold }
     }
 
-    val heroStart = if (semantic.isDark) activeTheme.darkHeroStart else activeTheme.heroStart
-    val heroEnd = if (semantic.isDark) activeTheme.darkHeroEnd else activeTheme.heroEnd
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -161,6 +157,27 @@ fun DashboardScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Mizan style screen header: business name + welcome line.
+            item {
+                Column {
+                    Text(
+                        text = state.currentBusiness?.name ?: "Dashboard",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Welcome, ${authSession.userName} • ${authSession.roleName.ifBlank { "Admin" }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
             // Persistent Time Period Filter Tags (always clearly highlighted)
             item {
                 Row(
@@ -223,40 +240,38 @@ fun DashboardScreen(
                 }
             }
 
-            // Hero Profit & Loss Card dynamically tinted to business theme (Light & Dark)
+            // Net Profit summary card, Mizan style: plain surface card with a
+            // gold hairline border, no gradient slab.
             item {
                 Surface(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = Color.Transparent,
-                    border = if (semantic.isDark) BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)) else null,
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shadowElevation = 1.5.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("dashboard_hero_card")
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .background(Brush.linearGradient(colors = listOf(heroStart, heroEnd)))
-                            .padding(20.dp)
+                    Column(
+                        modifier = Modifier.padding(14.dp)
                     ) {
-                        Column {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "${selectedPeriod.label} ${if (pnl.isLoss) "Net Loss" else "Net Profit"}",
+                                    text = "${selectedPeriod.label} ${if (pnl.isLoss) "Net Loss" else "Net Profit"}".uppercase(),
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White.copy(alpha = 0.88f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (pnl.isLoss) MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
-                                    else Color.White.copy(alpha = 0.18f)
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (pnl.isLoss) semantic.negativeBg else semantic.positiveBg
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -266,7 +281,7 @@ fun DashboardScreen(
                                         Icon(
                                             imageVector = if (pnl.isLoss) Icons.AutoMirrored.Filled.TrendingDown else Icons.AutoMirrored.Filled.TrendingUp,
                                             contentDescription = null,
-                                            tint = Color.White,
+                                            tint = if (pnl.isLoss) semantic.negative else semantic.positive,
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
@@ -276,7 +291,7 @@ fun DashboardScreen(
                                                 "${pnl.invoiceCount} Bills"
                                             },
                                             style = MonoCodeSmall,
-                                            color = Color.White,
+                                            color = if (pnl.isLoss) semantic.negative else semantic.positive,
                                             maxLines = 1,
                                             softWrap = false
                                         )
@@ -287,7 +302,7 @@ fun DashboardScreen(
                             Text(
                                 text = Formatters.formatPkr(pnl.netProfit, currency),
                                 style = MonoFigureLarge,
-                                color = Color.White
+                                color = if (pnl.isLoss) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                             )
                             Spacer(Modifier.height(6.dp))
                             Row(
@@ -297,13 +312,13 @@ fun DashboardScreen(
                                 Icon(
                                     imageVector = Icons.Default.VerifiedUser,
                                     contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.85f),
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
                                     text = "${authSession.userName} • ${authSession.roleName.ifBlank { "Admin" }} • ${pnl.unitsSold} units sold",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.85f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -330,7 +345,6 @@ fun DashboardScreen(
                                 )
                             }
                         }
-                    }
                 }
             }
 
@@ -727,7 +741,7 @@ fun DashboardScreen(
                                     )
                                 }
                                 Surface(
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = RoundedCornerShape(50),
                                     color = badgeBg
                                 ) {
                                     Text(
@@ -795,7 +809,7 @@ private fun SaleQuickDetailDialog(
                 .fillMaxWidth(0.92f)
                 .widthIn(max = 460.dp)
                 .testTag("dashboard_sale_detail_dialog"),
-            shape = MaterialTheme.shapes.extraLarge,
+            shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             tonalElevation = 6.dp,
@@ -840,7 +854,7 @@ private fun SaleQuickDetailDialog(
                 ) {
                     PerformedByPill(name = inv.performedByName)
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(50),
                         color = when {
                             inv.isReturned -> MaterialTheme.colorScheme.surfaceVariant
                             statusEnum == InvoicePaymentStatus.PAID -> semantic.positiveBg
@@ -1037,17 +1051,27 @@ private fun PnlDetailCell(
     bg: Color,
     modifier: Modifier = Modifier
 ) {
+    // Mizan KPI cell: plain surface card, accent bar across the top,
+    // uppercase muted label, bold value. (The bg tint parameter is kept
+    // for the existing call sites but the card itself stays neutral.)
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
-        color = bg,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.22f))
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp)) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(accent)
+            )
+            Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp)) {
             Text(
-                text = label,
+                text = label.uppercase(),
                 style = MaterialTheme.typography.labelSmall,
-                color = accent,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1068,6 +1092,7 @@ private fun PnlDetailCell(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            }
         }
     }
 }
@@ -1081,13 +1106,13 @@ private fun HeroSubMetric(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
-        color = Color.White.copy(alpha = 0.16f)
+        color = MaterialTheme.colorScheme.surfaceVariant
     ) {
         Column(modifier = Modifier.padding(horizontal = 7.dp, vertical = 7.dp)) {
             Text(
-                text = label,
+                text = label.uppercase(),
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = Color.White.copy(alpha = 0.85f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 softWrap = false
             )
@@ -1095,7 +1120,7 @@ private fun HeroSubMetric(
             Text(
                 text = value,
                 style = MonoCodeSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 softWrap = false
             )
@@ -1128,7 +1153,7 @@ private fun QuickActionTile(
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(bg),
                 contentAlignment = Alignment.Center
             ) {
@@ -1162,13 +1187,17 @@ private fun AlertSummaryCard(
             .testTag(testTag)
             .clickable(onClick = onClick),
         shape = MaterialTheme.shapes.medium,
-        color = if (count > 0) bg else MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (count > 0) fg.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
-        )
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(if (count > 0) fg else MaterialTheme.colorScheme.outlineVariant)
+            )
+            Column(modifier = Modifier.padding(12.dp)) {
             Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(20.dp))
             Spacer(Modifier.height(6.dp))
             Text(
@@ -1177,11 +1206,12 @@ private fun AlertSummaryCard(
                 color = if (count > 0) fg else MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = label,
+                text = label.uppercase(),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (count > 0) fg else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
+            }
         }
     }
 }

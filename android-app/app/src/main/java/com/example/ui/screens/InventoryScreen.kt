@@ -596,7 +596,7 @@ private fun ProductStockCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (product.stockQty > 0) {
-                    OutlinedButton(
+                    OutlinedButton(shape = RoundedCornerShape(12.dp), 
                         onClick = onReturnStock,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
@@ -609,7 +609,7 @@ private fun ProductStockCard(
                     }
                     Spacer(Modifier.width(6.dp))
                 }
-                OutlinedButton(
+                OutlinedButton(shape = RoundedCornerShape(12.dp), 
                     onClick = onRestock,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier.height(34.dp)
@@ -789,7 +789,7 @@ private fun ProductEditorDialog(
         subtitle = business.name,
         onDismiss = onDismiss,
         bottomBar = {
-            Button(
+            Button(shape = RoundedCornerShape(12.dp), 
                 onClick = {
                     if (name.isBlank()) {
                         validationError = "Please enter the product name"
@@ -931,7 +931,7 @@ private fun ProductEditorDialog(
         }
 
         if (business.trackExpiry) {
-            OutlinedButton(
+            OutlinedButton(shape = RoundedCornerShape(12.dp), 
                 onClick = { showDatePicker = true },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1109,7 +1109,7 @@ private fun ProductEditorDialog(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    TextButton(
+                    TextButton(shape = RoundedCornerShape(12.dp), 
                         onClick = { applyAutoSuggestions(forceAll = true) },
                         enabled = (purchasePrice.toDoubleOrNull() ?: 0.0) > 0.0,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
@@ -1401,7 +1401,7 @@ private fun QuickRestockDialog(
         subtitle = "${product.name} | Current stock: ${product.stockQty}",
         onDismiss = onDismiss,
         bottomBar = {
-            Button(
+            Button(shape = RoundedCornerShape(12.dp), 
                 onClick = {
                     if (parsedQty > 0) {
                         val resolvedSettlement = if (selectedVendorId.isNotBlank()) {
@@ -1577,7 +1577,7 @@ private fun QuickRestockDialog(
             )
         }
         if (business.trackExpiry) {
-            OutlinedButton(
+            OutlinedButton(shape = RoundedCornerShape(12.dp), 
                 onClick = { showDatePicker = true },
                 modifier = Modifier
                     .fillMaxWidth()

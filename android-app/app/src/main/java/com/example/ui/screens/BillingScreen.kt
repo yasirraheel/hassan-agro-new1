@@ -364,7 +364,7 @@ fun BillingScreen(
                                     )
                                 }
                             }
-                            FilledTonalButton(
+                            FilledTonalButton(shape = RoundedCornerShape(12.dp), 
                                 onClick = { quickCreateCustomerPrefill = "" to "" },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                 modifier = Modifier
@@ -520,7 +520,7 @@ fun BillingScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Button(
+                                Button(shape = RoundedCornerShape(12.dp), 
                                     onClick = { showCheckoutSheet = true },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = Color.White,
@@ -770,7 +770,7 @@ private fun PosProductTile(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
+                    shape = RoundedCornerShape(50),
                     color = if (outOfStock) semantic.negativeBg else semantic.positiveBg
                 ) {
                     Text(
@@ -791,7 +791,7 @@ private fun PosProductTile(
                         Text(
                             text = "×$qtyInCart",
                             style = MonoCodeSmall,
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onPrimary,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false,
@@ -913,7 +913,7 @@ private fun SalesInvoiceCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(inv.invoiceNumber, style = MonoCodeSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Surface(shape = RoundedCornerShape(6.dp), color = statusBg) {
+                        Surface(shape = RoundedCornerShape(50), color = statusBg) {
                             Text(
                                 text = status.label,
                                 style = MaterialTheme.typography.labelSmall,
@@ -924,7 +924,7 @@ private fun SalesInvoiceCard(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
-                        Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                        Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceVariant) {
                             Text(
                                 text = business.tierLabel(PricingTier.fromName(inv.pricingTier)),
                                 style = MaterialTheme.typography.labelSmall,
@@ -973,7 +973,7 @@ private fun SalesInvoiceCard(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                OutlinedButton(shape = RoundedCornerShape(12.dp), 
                     onClick = onSharePdf,
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier.height(34.dp)
@@ -983,7 +983,7 @@ private fun SalesInvoiceCard(
                     Text("PDF / Share", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                 }
                 if (hasProofImage) {
-                    OutlinedButton(
+                    OutlinedButton(shape = RoundedCornerShape(12.dp), 
                         onClick = onViewProof,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
@@ -996,7 +996,7 @@ private fun SalesInvoiceCard(
                     }
                 }
                 if (canCollectCredit && !inv.isReturned && inv.balanceDue > 0.01) {
-                    Button(
+                    Button(shape = RoundedCornerShape(12.dp), 
                         onClick = onCollectPayment,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)
@@ -1007,7 +1007,7 @@ private fun SalesInvoiceCard(
                     }
                 }
                 if (canReturnSale && !inv.isReturned) {
-                    OutlinedButton(
+                    OutlinedButton(shape = RoundedCornerShape(12.dp), 
                         onClick = onReturnRestock,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)

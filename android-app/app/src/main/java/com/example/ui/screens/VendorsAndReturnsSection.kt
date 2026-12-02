@@ -219,7 +219,7 @@ fun VendorPickerSelector(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Select Vendor", style = MaterialTheme.typography.titleMedium)
-                    TextButton(
+                    TextButton(shape = RoundedCornerShape(12.dp), 
                         onClick = {
                             showPickerDialog = false
                             showCreateVendorDialog = true
@@ -323,7 +323,7 @@ fun VendorPickerSelector(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showPickerDialog = false }) {
+                TextButton(shape = RoundedCornerShape(12.dp), onClick = { showPickerDialog = false }) {
                     Text("Close")
                 }
             }
@@ -834,7 +834,7 @@ private fun VendorAccountCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    OutlinedButton(
+                    OutlinedButton(shape = RoundedCornerShape(12.dp), 
                         onClick = onRecordPayment,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
@@ -845,7 +845,7 @@ private fun VendorAccountCard(
                         Spacer(Modifier.width(4.dp))
                         Text("Add Funds", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                     }
-                    OutlinedButton(
+                    OutlinedButton(shape = RoundedCornerShape(12.dp), 
                         onClick = onOpenLedger,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
@@ -899,7 +899,7 @@ fun VendorEditorDialog(
         subtitle = business.name,
         onDismiss = onDismiss,
         bottomBar = {
-            Button(
+            Button(shape = RoundedCornerShape(12.dp), 
                 onClick = {
                     if (name.isBlank()) {
                         errorMsg = "Please enter the vendor or supplier name"
@@ -1077,7 +1077,7 @@ private fun RecordVendorPaymentDialog(
         subtitle = vendor.name,
         onDismiss = onDismiss,
         bottomBar = {
-            Button(
+            Button(shape = RoundedCornerShape(12.dp), 
                 onClick = {
                     if (parsedAmount > 0.0) {
                         onConfirm(parsedAmount, paymentMethod, notes.trim(), proofImagePath)
@@ -1194,7 +1194,7 @@ private fun VendorLedgerDialog(
         subtitle = vendor.companyName.ifBlank { "Vendor Account Ledger" },
         onDismiss = onDismiss,
         bottomBar = {
-            Button(
+            Button(shape = RoundedCornerShape(12.dp), 
                 onClick = { showAddPayment = true },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1306,7 +1306,7 @@ private fun VendorLedgerDialog(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (!vendor.openingProofImagePath.isNullOrBlank() && File(vendor.openingProofImagePath).exists()) {
-                            OutlinedButton(
+                            OutlinedButton(shape = RoundedCornerShape(12.dp), 
                                 onClick = { previewProofPair = "Opening Balance Proof" to vendor.openingProofImagePath },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 modifier = Modifier.height(30.dp)
@@ -1413,7 +1413,7 @@ private fun VendorLedgerDialog(
                                 modifier = Modifier.weight(1f)
                             )
                             if (hasProof) {
-                                OutlinedButton(
+                                OutlinedButton(shape = RoundedCornerShape(12.dp), 
                                     onClick = { previewProofPair = txType.label to tx.proofImagePath!! },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     modifier = Modifier.height(28.dp)
@@ -1816,7 +1816,7 @@ private fun StockReturnCard(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (!item.proofImagePath.isNullOrBlank() && File(item.proofImagePath).exists()) {
-                        OutlinedButton(
+                        OutlinedButton(shape = RoundedCornerShape(12.dp), 
                             onClick = { onPreviewProof("Dispatch / Return Proof", item.proofImagePath) },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                             modifier = Modifier.height(30.dp)
@@ -1827,7 +1827,7 @@ private fun StockReturnCard(
                         }
                     }
                     if (!item.settlementProofImagePath.isNullOrBlank() && File(item.settlementProofImagePath).exists()) {
-                        OutlinedButton(
+                        OutlinedButton(shape = RoundedCornerShape(12.dp), 
                             onClick = { onPreviewProof("Settlement Proof", item.settlementProofImagePath) },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                             modifier = Modifier.height(30.dp)
@@ -1846,7 +1846,7 @@ private fun StockReturnCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
+                    OutlinedButton(shape = RoundedCornerShape(12.dp), 
                         onClick = onReject,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
@@ -1859,7 +1859,7 @@ private fun StockReturnCard(
                         Spacer(Modifier.width(4.dp))
                         Text("Reject", maxLines = 1)
                     }
-                    Button(
+                    Button(shape = RoundedCornerShape(12.dp), 
                         onClick = onApprove,
                         modifier = Modifier
                             .weight(1.6f)
@@ -1940,7 +1940,7 @@ fun StockReturnEditorDialog(
         subtitle = business.name,
         onDismiss = onDismiss,
         bottomBar = {
-            Button(
+            Button(shape = RoundedCornerShape(12.dp), 
                 onClick = {
                     val prod = selectedProduct
                     if (prod == null) {
@@ -2215,7 +2215,7 @@ fun StockReturnEditorDialog(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showProductChooser = false }) { Text("Close") } }
+            confirmButton = { TextButton(shape = RoundedCornerShape(12.dp), onClick = { showProductChooser = false }) { Text("Close") } }
         )
     }
 }
@@ -2247,7 +2247,7 @@ private fun ApproveStockReturnDialog(
         subtitle = "${stockReturn.productName} (${stockReturn.quantity} units)",
         onDismiss = onDismiss,
         bottomBar = {
-            Button(
+            Button(shape = RoundedCornerShape(12.dp), 
                 onClick = { onConfirm(mode, refundMethod, notes.trim(), settlementProofPath) },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2373,7 +2373,7 @@ private fun RejectStockReturnDialog(
             }
         },
         confirmButton = {
-            Button(
+            Button(shape = RoundedCornerShape(12.dp), 
                 onClick = { onConfirm(reason.trim()) },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.testTag("confirm_reject_return_btn")
@@ -2382,7 +2382,7 @@ private fun RejectStockReturnDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(shape = RoundedCornerShape(12.dp), onClick = onDismiss) { Text("Cancel") }
         }
     )
 }

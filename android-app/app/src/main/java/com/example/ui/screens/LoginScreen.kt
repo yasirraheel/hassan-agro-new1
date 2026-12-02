@@ -131,56 +131,36 @@ fun LoginScreen(
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Dynamic Brand Header
-            Surface(
-                shape = MaterialTheme.shapes.extraLarge,
-                color = Color.Transparent,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            // Brand header, Mizan style: plain, no gradient slab.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
                     modifier = Modifier
-                        .background(
-                            Brush.linearGradient(
-                                colors = if (semantic.isDark) {
-                                    listOf(activeTheme.darkHeroStart, activeTheme.darkHeroEnd)
-                                } else {
-                                    listOf(activeTheme.heroStart, activeTheme.heroEnd)
-                                }
-                            )
-                        )
-                        .padding(22.dp)
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.18f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.BusinessCenter,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-                        Text(
-                            text = "Business Manager",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (selectedTab == 0)
-                                "Sign in with your Admin or Staff account to access your business."
-                            else
-                                "Create your business workspace with your own theme colors & categories.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.88f)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.BusinessCenter,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(27.dp)
+                    )
                 }
+                Text(
+                    text = "Business Manager",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (selectedTab == 0)
+                        "Sign in with your Admin or Staff account to access your business."
+                    else
+                        "Create your business workspace with your own theme colors & categories.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             if (authState.otpRequired) {
@@ -325,7 +305,7 @@ fun LoginScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            TextButton(
+                            TextButton(shape = RoundedCornerShape(12.dp), 
                                 onClick = {
                                     localError = null
                                     onCancelOtp()
@@ -352,7 +332,7 @@ fun LoginScreen(
                             }
                         }
 
-                        TextButton(
+                        TextButton(shape = RoundedCornerShape(12.dp), 
                             onClick = {
                                 localError = null
                                 onCheckVerified()
@@ -527,7 +507,7 @@ fun LoginScreen(
                         }
                     }
 
-                    Button(
+                    Button(shape = RoundedCornerShape(12.dp), 
                         onClick = {
                             if (selectedTab == 0) {
                                 if (email.isBlank() || password.isBlank()) {

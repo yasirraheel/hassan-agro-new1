@@ -158,7 +158,7 @@ fun PosCheckoutSheet(
         subtitle = "${draft.totalItemCount} units • ${business.tierLabel(draft.pricingTier)} pricing",
         onDismiss = onDismiss,
         topActions = {
-            OutlinedButton(
+            OutlinedButton(shape = RoundedCornerShape(12.dp), 
                 onClick = {
                     onHoldCart()
                     onDismiss()
@@ -188,7 +188,7 @@ fun PosCheckoutSheet(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                Button(
+                Button(shape = RoundedCornerShape(12.dp), 
                     onClick = {
                         onCompleteSale()
                         onDismiss()
@@ -438,7 +438,7 @@ fun PosCheckoutSheet(
                                     }
                                     Spacer(Modifier.width(8.dp))
                                     Surface(
-                                        shape = RoundedCornerShape(6.dp),
+                                        shape = RoundedCornerShape(50),
                                         color = MaterialTheme.colorScheme.secondaryContainer
                                     ) {
                                         Text(
@@ -828,7 +828,7 @@ fun CustomerPickerBottomSheet(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(8.dp))
-                Button(
+                Button(shape = RoundedCornerShape(12.dp), 
                     onClick = {
                         if (queryLooksLikePhone) onCreateNewCustomer("", trimmedQuery)
                         else onCreateNewCustomer(trimmedQuery, "")
@@ -992,7 +992,7 @@ fun CustomerPickerBottomSheet(
                                 }
                                 if (due > 0.01) {
                                     val semantic = LocalSemanticColors.current
-                                    Surface(shape = RoundedCornerShape(6.dp), color = semantic.warningBg) {
+                                    Surface(shape = RoundedCornerShape(50), color = semantic.warningBg) {
                                         Text(
                                             text = "Due ${Formatters.formatCompactPkr(due, currency)}",
                                             style = MaterialTheme.typography.labelSmall,
@@ -1158,7 +1158,7 @@ fun HeldCartsSheet(
                                     maxLines = 1
                                 )
                             }
-                            Button(
+                            Button(shape = RoundedCornerShape(12.dp), 
                                 onClick = {
                                     onResume(held.id)
                                     onDismiss()
@@ -1212,7 +1212,7 @@ fun ReceivePaymentDialog(
             }
         },
         confirmButton = {
-            Button(
+            Button(shape = RoundedCornerShape(12.dp), 
                 onClick = {
                     val amt = amountText.toDoubleOrNull() ?: 0.0
                     if (amt > 0.0) {
@@ -1224,7 +1224,7 @@ fun ReceivePaymentDialog(
             ) { Text("Record Payment", maxLines = 1, softWrap = false) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(shape = RoundedCornerShape(12.dp), onClick = onDismiss) { Text("Cancel") }
         }
     )
 }
@@ -1349,7 +1349,7 @@ fun InvoiceShareDialog(
                     }
                 }
 
-                Button(
+                Button(shape = RoundedCornerShape(12.dp), 
                     onClick = {
                         if (isThermalImageMode && event.imageFile != null) {
                             ShareHelper.shareImageOnWhatsApp(context, event.imageFile, caption)
@@ -1378,7 +1378,7 @@ fun InvoiceShareDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(
+                    OutlinedButton(shape = RoundedCornerShape(12.dp), 
                         onClick = {
                             val fileToSend = if (isThermalImageMode && event.imageFile != null) event.imageFile else event.pdfFile
                             val mime = if (isThermalImageMode && event.imageFile != null) "image/png" else "application/pdf"
@@ -1400,7 +1400,7 @@ fun InvoiceShareDialog(
                         Spacer(Modifier.width(4.dp))
                         Text("Email", maxLines = 1, softWrap = false)
                     }
-                    OutlinedButton(
+                    OutlinedButton(shape = RoundedCornerShape(12.dp), 
                         onClick = {
                             val fileToSend = if (isThermalImageMode && event.imageFile != null) event.imageFile else event.pdfFile
                             val mime = if (isThermalImageMode && event.imageFile != null) "image/png" else "application/pdf"
@@ -1429,7 +1429,7 @@ fun InvoiceShareDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
+            TextButton(shape = RoundedCornerShape(12.dp), onClick = onDismiss) { Text("Done") }
         }
     )
 }

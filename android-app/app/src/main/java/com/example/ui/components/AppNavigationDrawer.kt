@@ -123,14 +123,7 @@ fun AppNavigationDrawerSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
-                                MaterialTheme.colorScheme.surface
-                            )
-                        )
-                    )
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
                     .statusBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 18.dp)
             ) {

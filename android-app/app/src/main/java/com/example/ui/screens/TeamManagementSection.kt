@@ -165,7 +165,7 @@ fun TeamManagementSection(
                             color = semantic.negativeFg,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(onClick = onLoadTeam) { Text("Retry") }
+                        TextButton(shape = RoundedCornerShape(12.dp), onClick = onLoadTeam) { Text("Retry") }
                     }
                 }
             }
@@ -182,7 +182,7 @@ fun TeamManagementSection(
                     text = "Team Members (${teamState.users.size})",
                     style = MaterialTheme.typography.titleMedium
                 )
-                Button(
+                Button(shape = RoundedCornerShape(12.dp), 
                     onClick = {
                         editingUser = null
                         showUserDialog = true
@@ -256,7 +256,7 @@ fun TeamManagementSection(
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Surface(
-                                        shape = RoundedCornerShape(6.dp),
+                                        shape = RoundedCornerShape(50),
                                         color = if (member.isActive) semantic.positiveBg else semantic.negativeBg
                                     ) {
                                         Text(
@@ -335,7 +335,7 @@ fun TeamManagementSection(
                                 horizontalArrangement = Arrangement.End,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                TextButton(onClick = { onToggleUser(member.id) }) {
+                                TextButton(shape = RoundedCornerShape(12.dp), onClick = { onToggleUser(member.id) }) {
                                     Text(if (member.isActive) "Disable" else "Enable")
                                 }
                                 IconButton(
@@ -382,7 +382,7 @@ fun TeamManagementSection(
                     text = "Roles (${teamState.roles.size})",
                     style = MaterialTheme.typography.titleMedium
                 )
-                OutlinedButton(
+                OutlinedButton(shape = RoundedCornerShape(12.dp), 
                     onClick = {
                         editingRole = null
                         showRoleDialog = true
@@ -589,7 +589,7 @@ private fun TeamUserEditorDialog(
         subtitle = "$businessName • Co-Owner, Salesman or Moderator",
         onDismiss = onDismiss,
         bottomBar = {
-            Button(
+            Button(shape = RoundedCornerShape(12.dp), 
                 onClick = {
                     if (name.isBlank() || email.isBlank()) {
                         errorMsg = "Name and email are required"
@@ -791,7 +791,7 @@ private fun TeamRoleEditorDialog(
         subtitle = businessName,
         onDismiss = onDismiss,
         bottomBar = {
-            Button(
+            Button(shape = RoundedCornerShape(12.dp), 
                 onClick = {
                     if (name.isBlank()) {
                         errorMsg = "Role name is required"

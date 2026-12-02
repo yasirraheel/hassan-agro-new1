@@ -311,7 +311,7 @@ fun ProofImagePickerCard(
                     )
                     Spacer(Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(
+                        OutlinedButton(shape = RoundedCornerShape(12.dp), 
                             onClick = { showFullPreview = true },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                             modifier = Modifier.height(30.dp)
@@ -320,7 +320,7 @@ fun ProofImagePickerCard(
                             Spacer(Modifier.width(4.dp))
                             Text("View", style = MaterialTheme.typography.labelSmall)
                         }
-                        OutlinedButton(
+                        OutlinedButton(shape = RoundedCornerShape(12.dp), 
                             onClick = { launchPicker() },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                             modifier = Modifier.height(30.dp)

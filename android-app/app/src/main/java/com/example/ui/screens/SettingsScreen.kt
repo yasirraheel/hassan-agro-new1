@@ -333,7 +333,7 @@ fun SettingsScreen(
                                     ) {
                                         grantedLabels.forEach { permLabel ->
                                             Surface(
-                                                shape = RoundedCornerShape(6.dp),
+                                                shape = RoundedCornerShape(50),
                                                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
                                             ) {
                                                 Text(
@@ -347,7 +347,7 @@ fun SettingsScreen(
                                     }
                                 }
 
-                                OutlinedButton(
+                                OutlinedButton(shape = RoundedCornerShape(12.dp), 
                                     onClick = onSignOut,
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         contentColor = MaterialTheme.colorScheme.error
@@ -455,7 +455,7 @@ fun SettingsScreen(
                                         )
                                     }
                                     if (brandColorOverrides.isNotEmpty()) {
-                                        TextButton(
+                                        TextButton(shape = RoundedCornerShape(12.dp), 
                                             onClick = onResetBrandColors,
                                             modifier = Modifier.testTag("settings_brand_reset")
                                         ) {
@@ -573,7 +573,7 @@ fun SettingsScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        OutlinedButton(
+                                        OutlinedButton(shape = RoundedCornerShape(12.dp), 
                                             onClick = {
                                                 logoPickerLauncher.launch(
                                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
@@ -588,7 +588,7 @@ fun SettingsScreen(
                                             Spacer(Modifier.width(6.dp))
                                             Text("Logo", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                         }
-                                        Button(
+                                        Button(shape = RoundedCornerShape(12.dp), 
                                             onClick = { editingBusiness = activeBusiness },
                                             modifier = Modifier
                                                 .weight(1.4f)
@@ -650,7 +650,7 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    Button(
+                                    Button(shape = RoundedCornerShape(12.dp), 
                                         onClick = onSyncNow,
                                         enabled = !syncState.isSyncing,
                                         modifier = Modifier
@@ -684,7 +684,7 @@ fun SettingsScreen(
                             ) {
                                 Text("Accessible Businesses", style = MaterialTheme.typography.titleMedium)
                                 if (canManageBusinesses) {
-                                    Button(
+                                    Button(shape = RoundedCornerShape(12.dp), 
                                         onClick = { showAddBusinessSheet = true },
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                         modifier = Modifier.testTag("add_new_business_button")
@@ -797,7 +797,7 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                    OutlinedButton(
+                                    OutlinedButton(shape = RoundedCornerShape(12.dp), 
                                         onClick = { resetTargetBusiness = activeBusiness },
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             contentColor = MaterialTheme.colorScheme.error
@@ -909,7 +909,7 @@ private fun BusinessSoftResetCautionDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                OutlinedButton(shape = RoundedCornerShape(12.dp), 
                     onClick = onDismiss,
                     enabled = !isResetting,
                     modifier = Modifier
@@ -918,7 +918,7 @@ private fun BusinessSoftResetCautionDialog(
                 ) {
                     Text("Cancel")
                 }
-                Button(
+                Button(shape = RoundedCornerShape(12.dp), 
                     onClick = {
                         isResetting = true
                         onConfirmReset(confirmInput.trim(), reason.trim()) {
@@ -1291,7 +1291,7 @@ fun BusinessProfileEditorSheet(
         subtitle = "Theme, categories, filters, pricing tiers & branding",
         onDismiss = onDismiss,
         bottomBar = {
-            Button(
+            Button(shape = RoundedCornerShape(12.dp), 
                 onClick = {
                     if (name.isBlank()) {
                         errorMsg = "Business name is required"
@@ -1415,7 +1415,7 @@ fun BusinessProfileEditorSheet(
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.weight(1f)
                     )
-                    TextButton(onClick = { applyPresetDefaults(pendingPresetApply!!) }) {
+                    TextButton(shape = RoundedCornerShape(12.dp), onClick = { applyPresetDefaults(pendingPresetApply!!) }) {
                         Text("Apply")
                     }
                 }
@@ -1808,7 +1808,7 @@ fun BusinessProfileEditorSheet(
                 }
             }
             if (editingTaxIndex >= 0) {
-                TextButton(
+                TextButton(shape = RoundedCornerShape(12.dp), 
                     onClick = {
                         editingTaxIndex = -1
                         newTaxName = ""
@@ -2081,7 +2081,7 @@ private fun QuickPricingMarginSettingsCard(
                         )
                     }
 
-                    Button(
+                    Button(shape = RoundedCornerShape(12.dp), 
                         onClick = {
                             onSaveRules(previewRules)
                             expanded = false
@@ -2252,7 +2252,7 @@ private fun QuickSalesTaxSettingsCard(
                                         color = if (isEditing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        TextButton(
+                                        TextButton(shape = RoundedCornerShape(12.dp), 
                                             onClick = {
                                                 defaultRateText = Formatters.formatDecimal(preset.rate)
                                             },

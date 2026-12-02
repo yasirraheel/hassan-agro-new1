@@ -314,7 +314,7 @@ fun PerformedByPill(
     val display = name.trim().ifBlank { "System" }
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(50),
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
     ) {
         Row(
@@ -793,7 +793,7 @@ fun ExpiryBadge(expiryMillis: Long, modifier: Modifier = Modifier) {
     }
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(50),
         color = bg
     ) {
         Text(
@@ -804,7 +804,7 @@ fun ExpiryBadge(expiryMillis: Long, modifier: Modifier = Modifier) {
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
         )
     }
 }
@@ -861,7 +861,7 @@ fun EmptyStateCard(
             )
             if (actionLabel != null && onAction != null) {
                 Spacer(Modifier.height(16.dp))
-                Button(
+                Button(shape = RoundedCornerShape(12.dp), 
                     onClick = onAction,
                     modifier = Modifier.testTag(actionTestTag)
                 ) {
@@ -976,7 +976,7 @@ fun BusinessSwitcherSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Button(
+                    Button(shape = RoundedCornerShape(12.dp), 
                         onClick = {
                             onDismiss()
                             onAddNewBusiness()
@@ -989,7 +989,7 @@ fun BusinessSwitcherSheet(
                         Spacer(Modifier.width(6.dp))
                         Text("Add Business", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
-                    OutlinedButton(
+                    OutlinedButton(shape = RoundedCornerShape(12.dp), 
                         onClick = {
                             onDismiss()
                             onManageBusinesses()
@@ -1019,7 +1019,7 @@ fun AppDatePickerDialog(
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(
+            TextButton(shape = RoundedCornerShape(12.dp), 
                 onClick = {
                     state.selectedDateMillis?.let(onDateSelected)
                     onDismiss()
@@ -1027,7 +1027,7 @@ fun AppDatePickerDialog(
             ) { Text("Select") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(shape = RoundedCornerShape(12.dp), onClick = onDismiss) { Text("Cancel") }
         }
     ) {
         DatePicker(state = state)

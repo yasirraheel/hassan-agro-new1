@@ -316,7 +316,7 @@ fun BarcodeScannerDialog(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White
                             )
-                            Button(
+                            Button(shape = RoundedCornerShape(12.dp), 
                                 onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                                 modifier = Modifier.testTag("grant_camera_permission_button")
                             ) {
@@ -339,7 +339,7 @@ fun BarcodeScannerDialog(
                         testTagName = "manual_barcode_input",
                         modifier = Modifier.weight(1f)
                     )
-                    Button(
+                    Button(shape = RoundedCornerShape(12.dp), 
                         onClick = {
                             if (manualCode.isNotBlank()) {
                                 onBarcodeScanned(manualCode.trim())

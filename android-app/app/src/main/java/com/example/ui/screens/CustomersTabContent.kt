@@ -336,7 +336,7 @@ private fun CustomerDirectoryCard(
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
+                            shape = RoundedCornerShape(50),
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
                         ) {
                             Text(
@@ -430,7 +430,7 @@ private fun CustomerDirectoryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (canCreateSale) {
-                    Button(
+                    Button(shape = RoundedCornerShape(12.dp), 
                         onClick = onBillNow,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier
@@ -498,7 +498,7 @@ fun CustomerEditorDialog(
         subtitle = business.name,
         onDismiss = onDismiss,
         bottomBar = {
-            Button(
+            Button(shape = RoundedCornerShape(12.dp), 
                 onClick = {
                     if (name.isBlank()) {
                         errorMsg = "Customer name is required"
