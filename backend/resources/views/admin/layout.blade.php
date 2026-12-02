@@ -529,10 +529,55 @@
             .grid-2 { grid-template-columns: 1fr; }
         }
         @media print {
-            .sidebar, .topbar, .no-print, .modal-backdrop, .bm-toast { display: none !important; }
+            .sidebar, .topbar, .no-print, .modal-backdrop, .bm-toast, .cs-panel, .dp-panel { display: none !important; }
             body { background: #fff !important; color: #111827 !important; }
             .card { box-shadow: none; border: 1px solid #e5e7eb; background: #fff !important; color: #111827 !important; }
         }
+
+        /* Custom dropdowns and calendar picker (Mizan system): native selects and
+           date/month inputs stay in the form, hidden, and still submit. */
+        .cs-native { display: none !important; }
+        .cs-wrap { position: relative; display: inline-block; max-width: 100%; vertical-align: middle; }
+        .field .cs-wrap { display: block; width: 100%; }
+        .cs-btn { width: 100%; min-height: 46px; display: flex; align-items: center; gap: 8px; background: var(--input-bg); border: 1.5px solid var(--input-border); border-radius: 11px; padding: 11px 13px; font: inherit; font-size: 14px; color: var(--text); cursor: pointer; text-align: left; transition: border-color .2s, box-shadow .2s; }
+        .cs-btn:hover { border-color: var(--success); }
+        .cs-wrap.open .cs-btn { border-color: #04e762; box-shadow: 0 0 0 3px rgba(4, 231, 98, .25); outline: none; }
+        .cs-btn .cs-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .cs-btn .cs-chev { flex: none; color: var(--success); transition: transform .18s; }
+        .cs-wrap.open .cs-chev { transform: rotate(180deg); }
+        .cs-panel { position: fixed; z-index: 320; background: var(--surface); border: 1.5px solid var(--input-border); border-radius: 12px; box-shadow: var(--modal-shadow); padding: 5px; max-height: 264px; overflow: auto; animation: bmScaleIn .15s ease-out; }
+        .cs-opt { display: flex; align-items: center; gap: 8px; padding: 9px 11px; border-radius: 8px; font-size: 14px; color: var(--text); cursor: pointer; white-space: nowrap; }
+        .cs-opt:hover { background: var(--surface-soft); }
+        .cs-opt.selected { font-weight: 700; color: var(--success); }
+        .cs-opt .cs-check { margin-left: auto; color: var(--success); flex: none; }
+        .dp-wrap { position: relative; }
+        .dp-native { display: none !important; }
+        .dp-btn { width: 100%; min-height: 46px; display: flex; align-items: center; gap: 10px; background: var(--input-bg); border: 1.5px solid var(--input-border); border-radius: 11px; padding: 11px 13px; font: inherit; font-size: 14px; color: var(--text); cursor: pointer; text-align: left; transition: border-color .2s, box-shadow .2s; }
+        .dp-btn svg { color: var(--success); flex: none; }
+        .dp-btn:hover { border-color: var(--success); }
+        .dp-btn:focus { outline: none; border-color: #04e762; box-shadow: 0 0 0 3px rgba(4, 231, 98, .25); }
+        .dp-label.empty { color: var(--muted); }
+        .dp-panel { position: fixed; z-index: 330; width: 302px; max-width: calc(100vw - 12px); background: var(--surface); border: 1.5px solid var(--input-border); border-radius: 16px; box-shadow: var(--modal-shadow); padding: 14px; animation: bmScaleIn .15s ease-out; }
+        .dp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+        .dp-title { font-family: "Trebuchet MS", Tahoma, sans-serif; font-weight: 800; font-size: 15.5px; color: var(--text); }
+        .dp-nav { width: 34px; height: 34px; border-radius: 10px; border: 1.5px solid var(--input-border); background: var(--surface); color: var(--text); display: grid; place-items: center; cursor: pointer; transition: border-color .15s, background .15s; }
+        .dp-nav:hover { border-color: var(--success); background: rgba(4, 231, 98, .12); }
+        .dp-week, .dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+        .dp-week span { text-align: center; font-size: 11px; font-weight: 800; letter-spacing: .05em; color: var(--muted); padding: 4px 0; }
+        .dp-day { height: 38px; border: 0; background: none; border-radius: 50%; font: inherit; font-size: 13.5px; color: var(--text); cursor: pointer; display: grid; place-items: center; transition: background .12s; }
+        .dp-day:hover { background: rgba(4, 231, 98, .18); }
+        .dp-day.dim { color: var(--muted); opacity: .5; }
+        .dp-day.today { box-shadow: inset 0 0 0 2px var(--primary); }
+        .dp-day.sel { background: #04e762; color: #053523; font-weight: 800; }
+        .dp-day:disabled { opacity: .28; cursor: default; background: none; box-shadow: none; }
+        .dp-foot { display: flex; justify-content: space-between; margin-top: 10px; border-top: 1px solid var(--border); padding-top: 10px; }
+        .dp-foot button { background: none; border: 0; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; color: var(--primary-mid); padding: 2px 4px; }
+        .dp-foot .dp-clear { color: var(--danger-solid); }
+        .dp-months { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+        .dp-mon { padding: 10px 0; border: 0; background: none; border-radius: 10px; font: inherit; font-size: 13.5px; color: var(--text); cursor: pointer; text-align: center; transition: background .12s; }
+        .dp-mon:hover { background: rgba(4, 231, 98, .18); }
+        .dp-mon.today { box-shadow: inset 0 0 0 2px var(--primary); }
+        .dp-mon.sel { background: #04e762; color: #053523; font-weight: 800; }
     </style>
 </head>
 <body>
@@ -751,6 +796,348 @@
             document.querySelectorAll('.modal-backdrop.open').forEach(el => el.classList.remove('open'));
         }
     });
+</script>
+<script>
+/* Custom dropdowns + calendar picker (Mizan system), shared by every admin view.
+   Native selects and date/month inputs stay in their forms, hidden, and still
+   submit exactly as before; these scripts only drive their visible controls. */
+window.__bmSyncFns = window.__bmSyncFns || [];
+function bmSyncControls() { window.__bmSyncFns.forEach(function (fn) { try { fn(); } catch (e) {} }); }
+if (typeof openModal === 'function') {
+    var __bmOpenModal = openModal;
+    openModal = function (id) { __bmOpenModal(id); bmSyncControls(); };
+}
+document.addEventListener('change', function () { setTimeout(bmSyncControls, 0); });
+document.addEventListener('submit', function (e) {
+    var form = e.target;
+    if (!form || !form.querySelectorAll) return;
+    var bad = null;
+    form.querySelectorAll('.cs-native, .dp-native').forEach(function (ctl) {
+        if (!bad && ctl.required && !ctl.value) bad = ctl;
+    });
+    if (bad) {
+        e.preventDefault();
+        bmRevealControl(bad);
+    }
+}, true);
+var __bmInvalidAt = 0;
+document.addEventListener('invalid', function (e) {
+    var ctl = e.target;
+    if (!ctl || !ctl.classList || (!ctl.classList.contains('cs-native') && !ctl.classList.contains('dp-native'))) return;
+    e.preventDefault();
+    var now = Date.now();
+    if (now - __bmInvalidAt < 120) return;
+    __bmInvalidAt = now;
+    bmRevealControl(ctl);
+}, true);
+function bmRevealControl(ctl) {
+    var wrap = ctl.closest('.cs-wrap, .dp-wrap');
+    var btn = wrap ? wrap.querySelector('.cs-btn, .dp-btn') : null;
+    if (wrap) wrap.scrollIntoView({ block: 'center' });
+    if (btn) { btn.focus(); btn.click(); }
+}
+
+/* ---- Custom dropdowns ---- */
+(function () {
+  var openPanel = null, openWrap = null, openBtn = null, openTime = 0;
+
+  function closePanel() {
+    if (openPanel) { openPanel.remove(); openPanel = null; }
+    if (openWrap) { openWrap.classList.remove('open'); openWrap = null; openBtn = null; }
+  }
+  document.addEventListener('click', function (e) {
+    if (openPanel && !openPanel.contains(e.target) && openBtn && !openBtn.contains(e.target)) closePanel();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePanel(); });
+  window.addEventListener('resize', closePanel);
+  document.addEventListener('scroll', function (e) {
+    if (!openPanel) return;
+    if (e.target === openPanel || openPanel.contains(e.target)) return;
+    if (Date.now() - openTime < 350) return;
+    positionOpenPanel();
+  }, true);
+  function positionOpenPanel() {
+    if (!openPanel || !openBtn) return;
+    var r = openBtn.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight) { closePanel(); return; }
+    openPanel.style.minWidth = r.width + 'px';
+    openPanel.style.left = Math.max(6, Math.min(r.left, window.innerWidth - openPanel.offsetWidth - 6)) + 'px';
+    var below = r.bottom + 6, panelH = openPanel.offsetHeight;
+    if (below + panelH > window.innerHeight - 6 && r.top - panelH - 6 > 0) {
+      openPanel.style.top = (r.top - panelH - 6) + 'px';
+    } else {
+      openPanel.style.top = below + 'px';
+    }
+  }
+
+  function enhance(sel) {
+    if (sel.dataset.csDone || sel.multiple || sel.closest('template')) return;
+    sel.dataset.csDone = '1';
+    var wrap = document.createElement('div');
+    wrap.className = 'cs-wrap';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cs-btn' + (sel.className ? ' ' + sel.className : '');
+    btn.setAttribute('aria-haspopup', 'listbox');
+    btn.innerHTML = '<span class="cs-label"></span><svg class="cs-chev" width="11" height="7" viewBox="0 0 10 6" fill="none"><path d="M1 1l4 4 4-4" stroke="currentColor" stroke-width="2"/></svg>';
+    var label = btn.querySelector('.cs-label');
+    function sync() {
+      var o = sel.options[sel.selectedIndex];
+      label.textContent = o ? o.textContent : '';
+    }
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(sel);
+    wrap.appendChild(btn);
+    sel.classList.add('cs-native');
+    sync();
+    window.__bmSyncFns.push(sync);
+    sel.addEventListener('change', sync);
+
+    function open() {
+      closePanel();
+      openWrap = wrap; openBtn = btn;
+      wrap.classList.add('open');
+      var panel = document.createElement('div');
+      panel.className = 'cs-panel';
+      panel.setAttribute('role', 'listbox');
+      Array.prototype.forEach.call(sel.options, function (opt, idx) {
+        var item = document.createElement('div');
+        item.className = 'cs-opt' + (idx === sel.selectedIndex ? ' selected' : '');
+        item.setAttribute('role', 'option');
+        item.innerHTML = '<span></span>' + (idx === sel.selectedIndex ? '<svg class="cs-check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '');
+        item.querySelector('span').textContent = opt.textContent;
+        item.addEventListener('click', function () {
+          sel.selectedIndex = idx;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          sync();
+          closePanel();
+          btn.focus();
+        });
+        panel.appendChild(item);
+      });
+      document.body.appendChild(panel);
+      openPanel = panel;
+      openTime = Date.now();
+      positionOpenPanel();
+      var selItem = panel.querySelector('.cs-opt.selected');
+      if (selItem) selItem.scrollIntoView({ block: 'nearest' });
+    }
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      if (openWrap === wrap) { closePanel(); } else { open(); }
+    });
+    btn.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+        if (openWrap !== wrap) { e.preventDefault(); open(); }
+      }
+    });
+  }
+
+  function scan(root) {
+    (root || document).querySelectorAll('select').forEach(enhance);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { scan(); });
+  } else {
+    scan();
+  }
+  new MutationObserver(function (muts) {
+    muts.forEach(function (m) {
+      m.addedNodes.forEach(function (n) {
+        if (n.nodeType !== 1) return;
+        if (n.tagName === 'SELECT') enhance(n);
+        if (n.querySelectorAll) n.querySelectorAll('select').forEach(enhance);
+      });
+    });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+})();
+
+/* ---- Custom calendar picker (dates and months) ---- */
+(function () {
+  var MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  var MON_S = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  var openPanel = null, openInput = null, openBtn = null, viewY = 0, viewM = 0;
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function toKey(y, m, d) { return y + '-' + pad(m + 1) + '-' + pad(d); }
+  function parseVal(v) {
+    if (!v) return null;
+    var p = v.split('-');
+    if (p.length !== 3) return null;
+    return { y: +p[0], m: +p[1] - 1, d: +p[2] };
+  }
+  function parseMonthVal(v) {
+    if (!v) return null;
+    var p = v.split('-');
+    if (p.length !== 2) return null;
+    return { y: +p[0], m: +p[1] - 1 };
+  }
+  function isMonthInput(input) { return input.type === 'month'; }
+  function fmtLabel(input) {
+    if (isMonthInput(input)) {
+      var pm = parseMonthVal(input.value);
+      return pm ? (MON_S[pm.m] + ' ' + pm.y) : null;
+    }
+    var p = parseVal(input.value);
+    if (!p) return null;
+    return p.d + ' ' + MON_S[p.m] + ' ' + p.y;
+  }
+  function closePanel() {
+    if (openPanel) { openPanel.remove(); openPanel = null; openInput = null; openBtn = null; }
+  }
+  function position() {
+    if (!openPanel || !openBtn) return;
+    var r = openBtn.getBoundingClientRect();
+    openPanel.style.left = Math.max(6, Math.min(r.left, window.innerWidth - openPanel.offsetWidth - 6)) + 'px';
+    var below = r.bottom + 6, h = openPanel.offsetHeight;
+    if (below + h > window.innerHeight - 6 && r.top - h - 6 > 0) openPanel.style.top = (r.top - h - 6) + 'px';
+    else openPanel.style.top = below + 'px';
+  }
+  function navSvg(dir) {
+    return dir < 0
+      ? '<svg width="9" height="14" viewBox="0 0 9 14" fill="none"><path d="M7.5 1L1.5 7l6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>'
+      : '<svg width="9" height="14" viewBox="0 0 9 14" fill="none"><path d="M1.5 1l6 6-6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
+  }
+  function render() {
+    if (isMonthInput(openInput)) { renderMonths(); return; }
+    var sel = parseVal(openInput.value);
+    var today = new Date();
+    var first = new Date(viewY, viewM, 1);
+    var startDay = first.getDay();
+    var daysInMonth = new Date(viewY, viewM + 1, 0).getDate();
+    var daysInPrev = new Date(viewY, viewM, 0).getDate();
+    var minP = parseVal(openInput.min), maxP = parseVal(openInput.max);
+    var html = '<div class="dp-head"><button type="button" class="dp-nav" data-nav="-1" aria-label="Previous month">' + navSvg(-1) + '</button>'
+      + '<div class="dp-title">' + MONTHS[viewM] + ' ' + viewY + '</div>'
+      + '<button type="button" class="dp-nav" data-nav="1" aria-label="Next month">' + navSvg(1) + '</button></div>'
+      + '<div class="dp-week"><span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span></div><div class="dp-grid">';
+    var cells = [], i, d1, t;
+    for (i = startDay - 1; i >= 0; i--) cells.push({ d: daysInPrev - i, off: -1 });
+    for (d1 = 1; d1 <= daysInMonth; d1++) cells.push({ d: d1, off: 0 });
+    var tail = 7 - (cells.length % 7); if (tail === 7) tail = 0;
+    for (t = 1; t <= tail; t++) cells.push({ d: t, off: 1 });
+    cells.forEach(function (c) {
+      var dt = new Date(viewY, viewM + c.off, c.d);
+      var key = toKey(dt.getFullYear(), dt.getMonth(), dt.getDate());
+      var cls = 'dp-day' + (c.off !== 0 ? ' dim' : '');
+      if (sel && key === toKey(sel.y, sel.m, sel.d)) cls += ' sel';
+      if (key === toKey(today.getFullYear(), today.getMonth(), today.getDate())) cls += ' today';
+      var dis = '';
+      if ((minP && key < toKey(minP.y, minP.m, minP.d)) || (maxP && key > toKey(maxP.y, maxP.m, maxP.d))) dis = ' disabled';
+      html += '<button type="button" class="' + cls + '" data-date="' + key + '"' + dis + '>' + c.d + '</button>';
+    });
+    html += '</div><div class="dp-foot"><button type="button" class="dp-today">Today</button><button type="button" class="dp-clear">Clear</button></div>';
+    openPanel.innerHTML = html;
+    openPanel.querySelectorAll('.dp-nav').forEach(function (b) {
+      b.addEventListener('click', function () {
+        viewM += +b.getAttribute('data-nav');
+        if (viewM < 0) { viewM = 11; viewY--; }
+        if (viewM > 11) { viewM = 0; viewY++; }
+        render(); position();
+      });
+    });
+    openPanel.querySelectorAll('.dp-day').forEach(function (b) {
+      b.addEventListener('click', function () { pick(b.getAttribute('data-date')); });
+    });
+    openPanel.querySelector('.dp-today').addEventListener('click', function () {
+      var t2 = new Date();
+      pick(toKey(t2.getFullYear(), t2.getMonth(), t2.getDate()));
+    });
+    openPanel.querySelector('.dp-clear').addEventListener('click', function () { pick(''); });
+  }
+  function renderMonths() {
+    var sel = parseMonthVal(openInput.value);
+    var today = new Date();
+    var html = '<div class="dp-head"><button type="button" class="dp-nav" data-y="-1" aria-label="Previous year">' + navSvg(-1) + '</button>'
+      + '<div class="dp-title">' + viewY + '</div>'
+      + '<button type="button" class="dp-nav" data-y="1" aria-label="Next year">' + navSvg(1) + '</button></div>'
+      + '<div class="dp-months">';
+    for (var m = 0; m < 12; m++) {
+      var cls = 'dp-mon';
+      if (sel && sel.y === viewY && sel.m === m) cls += ' sel';
+      if (today.getFullYear() === viewY && today.getMonth() === m) cls += ' today';
+      html += '<button type="button" class="' + cls + '" data-m="' + m + '">' + MON_S[m] + '</button>';
+    }
+    html += '</div><div class="dp-foot"><button type="button" class="dp-today">This month</button><button type="button" class="dp-clear">Clear</button></div>';
+    openPanel.innerHTML = html;
+    openPanel.querySelectorAll('.dp-nav').forEach(function (b) {
+      b.addEventListener('click', function () { viewY += +b.getAttribute('data-y'); renderMonths(); position(); });
+    });
+    openPanel.querySelectorAll('.dp-mon').forEach(function (b) {
+      b.addEventListener('click', function () { pick(viewY + '-' + pad(+b.getAttribute('data-m') + 1)); });
+    });
+    openPanel.querySelector('.dp-today').addEventListener('click', function () {
+      var t = new Date();
+      pick(t.getFullYear() + '-' + pad(t.getMonth() + 1));
+    });
+    openPanel.querySelector('.dp-clear').addEventListener('click', function () { pick(''); });
+  }
+  function pick(key) {
+    if (!openInput) return;
+    openInput.value = key;
+    openInput.dispatchEvent(new Event('input', { bubbles: true }));
+    openInput.dispatchEvent(new Event('change', { bubbles: true }));
+    var btn = openBtn;
+    closePanel();
+    if (btn) btn.focus();
+  }
+  function open(input, btn) {
+    if (openInput === input) { closePanel(); return; }
+    closePanel();
+    openInput = input; openBtn = btn;
+    var base = isMonthInput(input) ? parseMonthVal(input.value) : parseVal(input.value);
+    if (!base) { var t = new Date(); base = { y: t.getFullYear(), m: t.getMonth() }; }
+    viewY = base.y; viewM = base.m;
+    openPanel = document.createElement('div');
+    openPanel.className = 'dp-panel';
+    document.body.appendChild(openPanel);
+    render();
+    position();
+  }
+  function enhance(input) {
+    if (input.dataset.dpDone || input.closest('template')) return;
+    input.dataset.dpDone = '1';
+    var wrap = document.createElement('div');
+    wrap.className = 'dp-wrap';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'dp-btn';
+    btn.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span class="dp-label"></span>';
+    var label = btn.querySelector('.dp-label');
+    function sync() {
+      var f = fmtLabel(input);
+      label.textContent = f || (isMonthInput(input) ? 'Select month' : 'Select date');
+      label.classList.toggle('empty', !f);
+    }
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    wrap.appendChild(btn);
+    input.classList.add('dp-native');
+    sync();
+    window.__bmSyncFns.push(sync);
+    input.addEventListener('change', sync);
+    btn.addEventListener('click', function (e) { e.preventDefault(); open(input, btn); });
+  }
+  function scan(root) {
+    (root || document).querySelectorAll('input[type="date"], input[type="month"]').forEach(enhance);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { scan(); });
+  else scan();
+  new MutationObserver(function (muts) {
+    muts.forEach(function (m) {
+      m.addedNodes.forEach(function (n) {
+        if (n.nodeType !== 1) return;
+        if (n.tagName === 'INPUT' && (n.type === 'date' || n.type === 'month')) enhance(n);
+        if (n.querySelectorAll) n.querySelectorAll('input[type="date"], input[type="month"]').forEach(enhance);
+      });
+    });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('mousedown', function (e) {
+    if (openPanel && !openPanel.contains(e.target) && openBtn && !openBtn.contains(e.target)) closePanel();
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePanel(); });
+  window.addEventListener('resize', closePanel);
+})();
 </script>
 @stack('scripts')
 </body>
