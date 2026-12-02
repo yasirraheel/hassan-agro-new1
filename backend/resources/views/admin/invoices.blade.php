@@ -14,7 +14,7 @@
         </select>
         <button type="submit" class="btn">Filter</button>
     </form>
-    <a href="{{ route('admin.invoices.export') }}" class="btn">⬇ Export CSV</a>
+    <a href="{{ route('admin.invoices.export') }}" class="btn">Export CSV</a>
 </div>
 
 <div class="card">

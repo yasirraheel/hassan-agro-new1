@@ -10,7 +10,7 @@
         <span class="badge badge-red" style="font-size:13px; padding:6px 12px;">Total: Rs. {{ number_format($totalAmount, 0) }}</span>
     </form>
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <a href="{{ route('admin.expenses.export') }}" class="btn">⬇ Export CSV</a>
+        <a href="{{ route('admin.expenses.export') }}" class="btn">Export CSV</a>
         <button type="button" class="btn btn-primary" onclick="openExpenseModal()">+ Add Expense</button>
     </div>
 </div>

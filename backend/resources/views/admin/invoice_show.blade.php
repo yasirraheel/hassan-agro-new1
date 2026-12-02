@@ -5,9 +5,9 @@
 @php $currency = $business->currency_symbol ?? 'Rs.'; @endphp
 
 <style>
-    .inv-mode-bar { display: flex; gap: 6px; background: var(--surface-soft); padding: 4px; border-radius: 10px; border: 1px solid var(--border); }
-    .inv-mode-btn { padding: 6px 12px; border: none; border-radius: 7px; font-size: 12.5px; font-weight: 700; cursor: pointer; background: transparent; color: var(--muted); }
-    .inv-mode-btn.active { background: var(--primary); color: #fff; }
+    .inv-mode-bar { display: flex; gap: 6px; background: var(--surface-soft); padding: 4px; border-radius: 12px; border: 1px solid var(--border); }
+    .inv-mode-btn { padding: 6px 12px; border: none; border-radius: 9px; font-size: 12.5px; font-weight: 700; cursor: pointer; background: transparent; color: var(--muted); font-family: inherit; }
+    .inv-mode-btn.active { background: #04e762; color: #053523; }
 
     /* Truly Minimal, Compact, Easy-to-Read Invoice Card */
     .a4-card {
@@ -68,12 +68,12 @@
     <a href="{{ route('admin.invoices') }}" class="btn">← Back to Invoices</a>
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
         <div class="inv-mode-bar">
-            <button type="button" id="btnThermal" class="inv-mode-btn active" onclick="setInvoiceView('thermal')">🧾 Thermal Receipt</button>
-            <button type="button" id="btnMinimal" class="inv-mode-btn" onclick="setInvoiceView('minimal')">📄 Minimal PDF</button>
+            <button type="button" id="btnThermal" class="inv-mode-btn active" onclick="setInvoiceView('thermal')">Thermal Receipt</button>
+            <button type="button" id="btnMinimal" class="inv-mode-btn" onclick="setInvoiceView('minimal')">Minimal PDF</button>
         </div>
-        <button type="button" class="btn btn-primary" onclick="window.print()">🖨 Print / Save PDF</button>
+        <button type="button" class="btn btn-primary" onclick="window.print()">Print / Save PDF</button>
         @if(!$invoice->is_returned && $invoice->balance_due > 0)
-            <button type="button" class="btn" onclick="openModal('collectModal')">💵 Collect Credit</button>
+            <button type="button" class="btn" onclick="openModal('collectModal')">Collect Credit</button>
         @endif
         @if(!$invoice->is_returned)
             <form method="POST" action="{{ route('admin.invoices.return', $invoice->id) }}"
@@ -84,7 +84,7 @@
                   data-confirm-variant="warn"
                   data-confirm-icon="↩️">
                 @csrf
-                <button type="submit" class="btn btn-danger">↩ Return &amp; Restock</button>
+                <button type="submit" class="btn btn-danger">Return &amp; Restock</button>
             </form>
         @endif
     </div>
