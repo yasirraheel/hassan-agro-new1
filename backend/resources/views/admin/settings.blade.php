@@ -10,12 +10,12 @@
                 End-users and business owners never see or enter your server URL or secret keys inside the mobile app. Both values are AES-256-GCM encrypted into the APK at build time and verified on every request using a per-request HMAC-SHA256 signature (Package Name + Secret Key + APK Signing Certificate SHA-256 + Timestamp).
             </p>
         </div>
-        <span style="font-size:12px; font-weight:700; padding:5px 12px; border-radius:999px; white-space:nowrap; background:{{ $enforceAppAttestation ? '#DCFCE7' : '#FEF3C7' }}; color:{{ $enforceAppAttestation ? '#166534' : '#92400E' }};">
+        <span class="badge {{ $enforceAppAttestation ? 'badge-green' : 'badge-amber' }}" style="font-size:12px; padding:5px 12px;">
             {{ $enforceAppAttestation ? 'Strict Mode Active' : 'Off (Setup Mode)' }}
         </span>
     </div>
 
-    <form method="POST" action="{{ route('admin.settings.app_security.toggle') }}" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; background:var(--surface-soft); padding:12px 14px; border-radius:10px; margin-bottom:18px;">
+    <form method="POST" action="{{ route('admin.settings.app_security.toggle') }}" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; background:var(--surface-soft); padding:12px 14px; border-radius:12px; margin-bottom:18px;">
         @csrf
         @method('PUT')
         <label style="display:flex; align-items:center; gap:10px; cursor:pointer; margin:0; font-weight:600; font-size:13.5px;">
@@ -32,11 +32,11 @@
                     <div>
                         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                             <strong style="font-size:15px;">{{ $app->name }}</strong>
-                            <span style="font-size:11.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:{{ $app->is_active ? '#DCFCE7' : '#FEE2E2' }}; color:{{ $app->is_active ? '#166534' : '#991B1B' }};">
+                            <span class="badge {{ $app->is_active ? 'badge-green' : 'badge-red' }}" style="font-size:11.5px; padding:2px 8px;">
                                 {{ $app->is_active ? 'Active' : 'Disabled' }}
                             </span>
                             @if(!empty($app->cert_sha256))
-                                <span style="font-size:11.5px; font-weight:700; padding:2px 8px; border-radius:999px; background:#DBEAFE; color:#1E40AF;">
+                                <span class="badge badge-blue" style="font-size:11.5px; padding:2px 8px;">
                                     Cert Locked
                                 </span>
                             @endif
@@ -56,14 +56,23 @@
                             @csrf
                             <button type="submit" class="btn">{{ $app->is_active ? 'Disable' : 'Enable' }}</button>
                         </form>
-                        <form method="POST" action="{{ route('admin.settings.apps.rotate', $app->id) }}" style="margin:0;" onsubmit="return confirm('Generate a new App Secret Key? Older APKs using the old key will be blocked when Strict Mode is enabled.');">
+                        <form method="POST" action="{{ route('admin.settings.apps.rotate', $app->id) }}" style="margin:0;"
+                              data-confirm-title="Rotate App Secret Key"
+                              data-confirm-item="{{ $app->name }} ({{ $app->package_name }})"
+                              data-confirm-message="Generate a new App Secret Key? Older APKs using the old key will be blocked when Strict Mode is enabled."
+                              data-confirm-btn="Rotate Key"
+                              data-confirm-variant="warn">
                             @csrf
                             <button type="submit" class="btn">Rotate Key</button>
                         </form>
-                        <form method="POST" action="{{ route('admin.settings.apps.delete', $app->id) }}" style="margin:0;" onsubmit="return confirm('Remove authorized package {{ $app->package_name }}?');">
+                        <form method="POST" action="{{ route('admin.settings.apps.delete', $app->id) }}" style="margin:0;"
+                              data-confirm-title="Remove Authorized Package"
+                              data-confirm-item="{{ $app->package_name }}"
+                              data-confirm-message="Remove this authorized package? APKs signed in with its secret key will no longer be able to connect."
+                              data-confirm-btn="Delete Package">
                             @csrf
                             @method('DELETE')
-                            <button type="submit" class="btn" style="color:#B91C1C;">Delete</button>
+                            <button type="submit" class="btn" style="color:var(--danger);">Delete</button>
                         </form>
                     </div>
                 </div>
@@ -77,7 +86,7 @@
                     </div>
                 </div>
 
-                <div style="background:var(--surface-soft); padding:10px 12px; border-radius:8px; font-size:12.5px;">
+                <div style="background:var(--surface-soft); padding:10px 12px; border-radius:11px; font-size:12.5px;">
                     <div style="margin-bottom:6px;">
                         <strong>Signing Certificate SHA-256 Lock (Prevents Clone APKs with Same Package Name):</strong>
                     </div>
@@ -188,27 +197,27 @@
     <div class="card">
         <h2 class="card-title" style="margin-bottom:12px;">Cloud Database &amp; RBAC Status</h2>
         <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; margin-bottom:16px;">
-            <div style="background:var(--surface-soft); padding:12px; border-radius:10px;">
+            <div style="background:var(--surface-soft); padding:12px; border-radius:11px;">
                 <div class="kpi-label">Businesses</div>
                 <div style="font-size:22px; font-weight:800;">{{ $stats['businesses'] }}</div>
             </div>
-            <div style="background:var(--surface-soft); padding:12px; border-radius:10px;">
+            <div style="background:var(--surface-soft); padding:12px; border-radius:11px;">
                 <div class="kpi-label">Products</div>
                 <div style="font-size:22px; font-weight:800;">{{ $stats['products'] }}</div>
             </div>
-            <div style="background:var(--surface-soft); padding:12px; border-radius:10px;">
+            <div style="background:var(--surface-soft); padding:12px; border-radius:11px;">
                 <div class="kpi-label">Invoices</div>
                 <div style="font-size:22px; font-weight:800;">{{ $stats['invoices'] }}</div>
             </div>
-            <div style="background:var(--surface-soft); padding:12px; border-radius:10px;">
+            <div style="background:var(--surface-soft); padding:12px; border-radius:11px;">
                 <div class="kpi-label">Expenses</div>
                 <div style="font-size:22px; font-weight:800;">{{ $stats['expenses'] }}</div>
             </div>
-            <div style="background:var(--surface-soft); padding:12px; border-radius:10px;">
+            <div style="background:var(--surface-soft); padding:12px; border-radius:11px;">
                 <div class="kpi-label">Active Staff</div>
                 <div style="font-size:22px; font-weight:800;">{{ $stats['users'] }}</div>
             </div>
-            <div style="background:var(--surface-soft); padding:12px; border-radius:10px;">
+            <div style="background:var(--surface-soft); padding:12px; border-radius:11px;">
                 <div class="kpi-label">Roles</div>
                 <div style="font-size:22px; font-weight:800;">{{ $stats['roles'] }}</div>
             </div>
@@ -225,7 +234,7 @@
     <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px;">
             <h2 class="card-title" style="margin:0;">Registration Email OTP &amp; SMTP</h2>
-            <span style="font-size:12px; font-weight:700; padding:4px 10px; border-radius:999px; background:{{ $smtpSettings['otp_verification_enabled'] ? '#DCFCE7' : '#F1F5F9' }}; color:{{ $smtpSettings['otp_verification_enabled'] ? '#166534' : '#475569' }};">
+            <span class="badge {{ $smtpSettings['otp_verification_enabled'] ? 'badge-green' : 'badge-gray' }}" style="font-size:12px; padding:4px 10px;">
                 {{ $smtpSettings['otp_verification_enabled'] ? 'OTP Active' : 'OTP Off (Default)' }}
             </span>
         </div>
@@ -237,7 +246,7 @@
             @csrf
             @method('PUT')
 
-            <div class="field" style="margin-bottom:14px; background:var(--surface-soft); padding:12px; border-radius:10px;">
+            <div class="field" style="margin-bottom:14px; background:var(--surface-soft); padding:12px; border-radius:11px;">
                 <label style="display:flex; align-items:center; gap:10px; cursor:pointer; margin:0; font-weight:600;">
                     <input type="checkbox" name="otp_verification_enabled" value="1" {{ old('otp_verification_enabled', $smtpSettings['otp_verification_enabled']) ? 'checked' : '' }} style="width:18px; height:18px;">
                     <span>Require Email OTP Verification on New Business Registration</span>

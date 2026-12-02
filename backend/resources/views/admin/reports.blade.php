@@ -14,10 +14,10 @@
         <button type="submit" class="btn">Load Month</button>
     </form>
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button type="button" class="btn btn-primary" onclick="window.print()">🖨 Print P&amp;L Report</button>
-        <a href="{{ route('admin.invoices.export') }}" class="btn">⬇ Sales CSV</a>
-        <a href="{{ route('admin.expenses.export') }}" class="btn">⬇ Expenses CSV</a>
-        <a href="{{ route('admin.products.export') }}" class="btn">⬇ Stock CSV</a>
+        <button type="button" class="btn btn-primary" onclick="window.print()">Print P&amp;L Report</button>
+        <a href="{{ route('admin.invoices.export') }}" class="btn">Sales CSV</a>
+        <a href="{{ route('admin.expenses.export') }}" class="btn">Expenses CSV</a>
+        <a href="{{ route('admin.products.export') }}" class="btn">Stock CSV</a>
     </div>
 </div>
 

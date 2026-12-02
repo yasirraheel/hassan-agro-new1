@@ -59,11 +59,11 @@
     <div class="period-bar">
         <a href="{{ route('admin.audit', ['tab' => 'logs', 'business_id' => $selectedBizId ?: null]) }}"
            class="period-pill {{ $tab === 'logs' ? 'active' : '' }}">
-            📋 Activity Log (All History)
+            Activity Log (All History)
         </a>
         <a href="{{ route('admin.audit', ['tab' => 'deleted', 'business_id' => $selectedBizId ?: null]) }}"
            class="period-pill {{ $tab === 'deleted' ? 'active' : '' }}">
-            ♻️ Deleted Records (Recycle Bin)
+            Deleted Records (Recycle Bin)
             @if($recoverableDeletedCount > 0)
                 <span class="badge {{ $tab === 'deleted' ? 'badge-amber' : 'badge-red' }}" style="margin-left:6px; padding:1px 7px; font-size:11px;">
                     {{ $recoverableDeletedCount }}
@@ -74,7 +74,7 @@
 
     @if($tab === 'logs')
         <a href="{{ route('admin.audit.export', request()->query()) }}" class="btn btn-sm">
-            ⬇️ Export Filtered CSV
+            Export Filtered CSV
         </a>
     @endif
 </div>
@@ -240,7 +240,7 @@
                                         class="btn btn-sm"
                                         data-audit="{{ json_encode($modalPayload) }}"
                                         onclick="openAuditDetailModal(this)">
-                                    🔍 Details
+                                    Details
                                 </button>
                                 @if($canRestoreInline)
                                     <form method="POST"
@@ -252,7 +252,7 @@
                                           data-confirm-variant="warn"
                                           data-confirm-icon="♻️">
                                         @csrf
-                                        <button type="submit" class="btn btn-sm btn-primary">♻️ Restore</button>
+                                        <button type="submit" class="btn btn-sm btn-primary">Restore</button>
                                     </form>
                                 @endif
                             </div>
@@ -387,7 +387,7 @@
                                   data-confirm-variant="warn"
                                   data-confirm-icon="♻️">
                                 @csrf
-                                <button type="submit" class="btn btn-sm btn-primary">♻️ Restore</button>
+                                <button type="submit" class="btn btn-sm btn-primary">Restore</button>
                             </form>
                         </td>
                     </tr>
