@@ -492,7 +492,7 @@ fun BillingScreen(
                                         .size(36.dp)
                                         .testTag("pos_clear_cart_button")
                                 ) {
-                                    Icon(Icons.Default.DeleteSweep, contentDescription = "Clear cart", tint = Color.White)
+                                    Icon(Icons.Default.DeleteSweep, contentDescription = "Clear cart", tint = MaterialTheme.colorScheme.onPrimary)
                                 }
                                 IconButton(
                                     onClick = onHoldCart,
@@ -500,21 +500,21 @@ fun BillingScreen(
                                         .size(36.dp)
                                         .testTag("pos_hold_cart_button")
                                 ) {
-                                    Icon(Icons.Default.PauseCircleOutline, contentDescription = "Hold cart", tint = Color.White)
+                                    Icon(Icons.Default.PauseCircleOutline, contentDescription = "Hold cart", tint = MaterialTheme.colorScheme.onPrimary)
                                 }
                                 Spacer(Modifier.width(6.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "${draft.totalItemCount} items • ${activeBusiness.tierLabel(draft.pricingTier)}",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = Color.White.copy(alpha = 0.85f),
+                                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = Formatters.formatPkr(draft.grandTotal, currency),
                                         style = MonoFigureMedium,
-                                        color = Color.White,
+                                        color = MaterialTheme.colorScheme.onPrimary,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -523,7 +523,7 @@ fun BillingScreen(
                                 Button(shape = RoundedCornerShape(12.dp), 
                                     onClick = { showCheckoutSheet = true },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color.White,
+                                        containerColor = MaterialTheme.colorScheme.surface,
                                         contentColor = MaterialTheme.colorScheme.primary
                                     ),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),

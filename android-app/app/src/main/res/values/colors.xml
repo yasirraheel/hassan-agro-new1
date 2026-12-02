@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="purple_200">#FFBB86FC</color>
-    <color name="purple_500">#FF6200EE</color>
-    <color name="purple_700">#FF3700B3</color>
-    <color name="teal_200">#FF03DAC5</color>
-    <color name="teal_700">#FF018786</color>
+    <!-- Mizan palette (kept in step with the app theme; the Compose theme
+         is the live source, these exist only for any XML-level lookup). -->
+    <color name="mizan_background">#FFF2FDF4</color>
+    <color name="mizan_surface">#FFFDFFFD</color>
+    <color name="mizan_primary">#FF038C3F</color>
+    <color name="mizan_gold">#FFF5B700</color>
+    <color name="mizan_blue">#FF00A1E4</color>
+    <color name="mizan_magenta">#FFDC0073</color>
+    <color name="mizan_ink">#FF053523</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 </resources>

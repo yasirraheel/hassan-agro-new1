@@ -138,10 +138,11 @@ object InvoicePdfGenerator {
         val invoice = invoiceWithItems.invoice
         val items = invoiceWithItems.items
         val currency = business.resolvedCurrency()
+        val theme = AppThemeOption.fromKey(business.themeKey)
         val pad = 12f
 
         // Soft paper background around the bottom serrated teeth so teeth visibly stand out
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(241, 245, 249) }
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.backdropAndroidColorInt() }
         canvas.drawRect(0f, 0f, THERMAL_WIDTH.toFloat(), pageHeight.toFloat(), bgPaint)
 
         // Draw white coupon paper with serrated zig-zag bottom edge
@@ -162,18 +163,18 @@ object InvoicePdfGenerator {
             }
             close()
         }
-        val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        val paperPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = theme.paperAndroidColorInt() }
         canvas.drawPath(paperPath, paperPaint)
 
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(203, 213, 225)
+            color = theme.borderStrongAndroidColorInt()
             style = Paint.Style.STROKE
             strokeWidth = 0.6f
         }
         canvas.drawPath(paperPath, borderPaint)
 
-        val ink = Color.rgb(15, 23, 42)
-        val muted = Color.rgb(71, 85, 105)
+        val ink = theme.inkAndroidColorInt()
+        val muted = theme.inkMutedAndroidColorInt()
         val monoTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = ink
             textSize = 11.5f
@@ -204,7 +205,7 @@ object InvoicePdfGenerator {
         val monoRight = Paint(monoBody).apply { textAlign = Paint.Align.RIGHT }
         val monoBoldRight = Paint(monoBold).apply { textAlign = Paint.Align.RIGHT }
         val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(148, 163, 184)
+            color = theme.inkMutedAndroidColorInt()
             strokeWidth = 0.7f
             style = Paint.Style.STROKE
             pathEffect = DashPathEffect(floatArrayOf(3f, 2.5f), 0f)
@@ -326,7 +327,7 @@ object InvoicePdfGenerator {
         y += 11f
 
         if (invoice.balanceDue > 0.01 && !invoice.isReturned) {
-            val duePaint = Paint(monoBoldRight).apply { color = Color.rgb(185, 28, 28) }
+            val duePaint = Paint(monoBoldRight).apply { color = theme.negativeAndroidColorInt() }
             canvas.drawText("BALANCE DUE", pad, y, monoBold)
             canvas.drawText(Formatters.formatPkr(invoice.balanceDue, currency), rightX, y, duePaint)
             y += 12f
@@ -376,12 +377,12 @@ object InvoicePdfGenerator {
 
         val accentColor = theme.primaryAndroidColorInt()
         val softAccentBg = theme.softAndroidColorInt()
-        val darkInk = Color.rgb(15, 23, 42)
-        val bodyInk = Color.rgb(30, 41, 59)
-        val mutedInk = Color.rgb(100, 116, 139)
-        val surfaceTint = Color.rgb(248, 250, 252)
-        val borderColor = Color.rgb(226, 232, 240)
-        val strongBorder = Color.rgb(203, 213, 225)
+        val darkInk = theme.inkAndroidColorInt()
+        val bodyInk = theme.inkAndroidColorInt()
+        val mutedInk = theme.inkMutedAndroidColorInt()
+        val surfaceTint = theme.surfaceAltAndroidColorInt()
+        val borderColor = theme.borderAndroidColorInt()
+        val strongBorder = theme.borderStrongAndroidColorInt()
 
         // Pre-calculate exact item row heights so the page fits tightly around its content
         val rowHeights = items.map { item ->
@@ -412,7 +413,7 @@ object InvoicePdfGenerator {
         }
 
         // White clean page canvas
-        fillPaint.color = Color.WHITE
+        fillPaint.color = theme.paperAndroidColorInt()
         canvas.drawRect(0f, 0f, compactWidth.toFloat(), pageHeight.toFloat(), fillPaint)
 
         // Slender 3.5pt top brand accent bar
@@ -488,10 +489,10 @@ object InvoicePdfGenerator {
         val statusEnum = InvoicePaymentStatus.fromName(invoice.paymentStatus)
         val statusText = if (invoice.isReturned) "RETURNED" else statusEnum.label.uppercase()
         val (pillBg, pillFg) = when {
-            invoice.isReturned -> Color.rgb(226, 232, 240) to Color.rgb(71, 85, 105)
-            statusEnum == InvoicePaymentStatus.PAID -> Color.rgb(220, 252, 231) to Color.rgb(21, 128, 61)
-            statusEnum == InvoicePaymentStatus.PARTIAL -> Color.rgb(254, 243, 199) to Color.rgb(180, 83, 9)
-            else -> Color.rgb(254, 226, 226) to Color.rgb(185, 28, 28)
+            invoice.isReturned -> theme.surfaceAltAndroidColorInt() to theme.inkMutedAndroidColorInt()
+            statusEnum == InvoicePaymentStatus.PAID -> theme.positiveBgAndroidColorInt() to theme.positiveAndroidColorInt()
+            statusEnum == InvoicePaymentStatus.PARTIAL -> theme.warningBgAndroidColorInt() to theme.warningAndroidColorInt()
+            else -> theme.negativeBgAndroidColorInt() to theme.negativeAndroidColorInt()
         }
         val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = pillFg
@@ -630,8 +631,8 @@ object InvoicePdfGenerator {
 
         if (invoice.balanceDue > 0.01 && !invoice.isReturned) {
             y += 14.5f
-            val duePaint = Paint(rightBoldPaint).apply { color = Color.rgb(185, 28, 28) }
-            canvas.drawText("Balance Due", sumLeft, y, Paint(boldPaint).apply { color = Color.rgb(185, 28, 28) })
+            val duePaint = Paint(rightBoldPaint).apply { color = theme.negativeAndroidColorInt() }
+            canvas.drawText("Balance Due", sumLeft, y, Paint(boldPaint).apply { color = theme.negativeAndroidColorInt() })
             canvas.drawText(Formatters.formatPkr(invoice.balanceDue, currency), colAmtX, y, duePaint)
         }
 
@@ -686,11 +687,11 @@ object InvoicePdfGenerator {
         val accentColor = theme.primaryAndroidColorInt()
         val softBg = theme.softAndroidColorInt()
 
-        val darkInk = Color.rgb(15, 23, 42)
-        val bodyInk = Color.rgb(30, 41, 59)
-        val mutedInk = Color.rgb(100, 116, 139)
-        val borderColor = Color.rgb(226, 232, 240)
-        val surfaceTint = Color.rgb(248, 250, 252)
+        val darkInk = theme.inkAndroidColorInt()
+        val bodyInk = theme.inkAndroidColorInt()
+        val mutedInk = theme.inkMutedAndroidColorInt()
+        val borderColor = theme.borderAndroidColorInt()
+        val surfaceTint = theme.surfaceAltAndroidColorInt()
 
         val grouped = expenses.groupBy { it.category }
             .mapValues { (_, list) -> list.sumOf { it.amount } }
@@ -737,7 +738,7 @@ object InvoicePdfGenerator {
         }
         val rightBold = Paint(boldPaint).apply { textAlign = Paint.Align.RIGHT }
 
-        fillPaint.color = Color.WHITE
+        fillPaint.color = theme.paperAndroidColorInt()
         canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), estHeight.toFloat(), fillPaint)
 
         fillPaint.color = accentColor
@@ -785,7 +786,7 @@ object InvoicePdfGenerator {
             val isNet = k == "Net Profit / Loss"
             val valPaint = if (isNet) {
                 Paint(rightBold).apply {
-                    color = if (netProfit >= 0.0) Color.rgb(21, 128, 61) else Color.rgb(185, 28, 28)
+                    color = if (netProfit >= 0.0) theme.positiveAndroidColorInt() else theme.negativeAndroidColorInt()
                 }
             } else {
                 rightBold

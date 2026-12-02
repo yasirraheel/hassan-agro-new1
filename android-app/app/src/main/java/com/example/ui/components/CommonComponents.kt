@@ -90,6 +90,7 @@ import com.example.data.local.ExpiryStatus
 import com.example.data.local.ServerSyncConfig
 import com.example.ui.theme.AppThemeOption
 import com.example.ui.theme.LocalSemanticColors
+import com.example.ui.theme.readableOnColor
 import com.example.util.Formatters
 import com.example.viewmodel.SyncUiState
 import java.io.File
@@ -389,7 +390,7 @@ fun ThemeColorSwatchPicker(
                         Icon(
                             imageVector = Icons.Default.Check,
                             contentDescription = "Selected theme",
-                            tint = Color.White,
+                            tint = accent.readableOnColor(),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -633,7 +634,7 @@ fun BusinessLogoAvatar(
             .size(size)
             .clip(CircleShape),
         shape = CircleShape,
-        color = if (hasCustomLogo) Color.White else theme.primaryColor,
+        color = if (hasCustomLogo) MaterialTheme.colorScheme.surface else theme.primaryColor,
         border = BorderStroke(1.dp, if (hasCustomLogo) MaterialTheme.colorScheme.outlineVariant else theme.primaryColor)
     ) {
         if (hasCustomLogo) {
@@ -650,7 +651,7 @@ fun BusinessLogoAvatar(
             ) {
                 Text(
                     text = initials,
-                    color = Color.White,
+                    color = theme.onPrimaryColor,
                     fontWeight = FontWeight.Bold,
                     fontSize = (size.value * 0.38f).sp,
                     maxLines = 1,

@@ -74,6 +74,7 @@ import com.example.R
 import com.example.ui.theme.ScannerBackdrop
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
+import com.example.ui.theme.LocalSemanticColors
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -84,6 +85,7 @@ fun BarcodeScannerDialog(
     onBarcodeScanned: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val semantic = LocalSemanticColors.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasCameraPermission by remember {
@@ -292,11 +294,11 @@ fun BarcodeScannerDialog(
                         Text(
                             text = "Align barcode inside frame",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
+                            color = semantic.onScrim,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(bottom = 10.dp)
-                                .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                .background(semantic.scrim.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     } else {
@@ -314,7 +316,7 @@ fun BarcodeScannerDialog(
                             Text(
                                 text = stringResource(R.string.camera_permission_rationale),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White
+                                color = semantic.onScrim
                             )
                             Button(shape = RoundedCornerShape(12.dp), 
                                 onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },

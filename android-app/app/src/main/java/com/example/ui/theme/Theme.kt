@@ -33,28 +33,47 @@ data class AppSemanticColors(
     val warningBg: Color,
     val negativeFg: Color,
     val negativeBg: Color,
+    val scrim: Color,
+    val onScrim: Color,
     val isDark: Boolean
-)
+) {
+    // Short aliases used by the Mizan-style components.
+    val positive: Color get() = positiveFg
+    val warning: Color get() = warningFg
+    val negative: Color get() = negativeFg
+}
 
-private val LightSemanticColors = AppSemanticColors(
-    positiveFg = Color(0xFF038C3F),
-    positiveBg = Color(0xFFDFF7E8),
-    warningFg = Color(0xFF8A6100),
-    warningBg = Color(0xFFFDEFC3),
-    negativeFg = Color(0xFFB4005F),
-    negativeBg = Color(0xFFFBDCEC),
-    isDark = false
-)
-
-private val DarkSemanticColors = AppSemanticColors(
-    positiveFg = Color(0xFF2BE37F),
-    positiveBg = Color(0xFF07492E),
-    warningFg = Color(0xFFF5B700),
-    warningBg = Color(0xFF4A3600),
-    negativeFg = Color(0xFFF06BA8),
-    negativeBg = Color(0xFF4D0A2C),
-    isDark = true
-)
+/**
+ * Semantic colors are DERIVED from the active theme option (after brand
+ * overrides), never fixed values: green family = positive, gold family =
+ * warning, magenta family = negative, so a brand color change in
+ * Settings flows into every status chip and indicator automatically.
+ */
+fun AppThemeOption.semanticColors(dark: Boolean): AppSemanticColors = if (dark) {
+    AppSemanticColors(
+        positiveFg = darkPrimaryColor,
+        positiveBg = darkPrimaryContainerColor,
+        warningFg = darkSecondaryColor,
+        warningBg = darkSecondaryContainerColor,
+        negativeFg = darkErrorColor,
+        negativeBg = darkErrorContainerColor,
+        scrim = darkBackgroundColor,
+        onScrim = darkInkColor,
+        isDark = true
+    )
+} else {
+    AppSemanticColors(
+        positiveFg = primaryColor,
+        positiveBg = primaryContainerColor,
+        warningFg = secondaryColor.darken(0.42f),
+        warningBg = secondaryContainerColor,
+        negativeFg = errorColor.darken(0.22f),
+        negativeBg = errorContainerColor,
+        scrim = darkBackgroundColor,
+        onScrim = darkInkColor,
+        isDark = false
+    )
+}
 
 // ---- Color helpers (single place where shades are derived) ----
 
@@ -232,6 +251,19 @@ data class AppThemeOption(
 
     fun primaryAndroidColorInt(): Int = primaryColor.toArgb()
     fun softAndroidColorInt(): Int = primaryContainerColor.toArgb()
+    fun paperAndroidColorInt(): Int = surfaceColor.toArgb()
+    fun backdropAndroidColorInt(): Int = backgroundColor.toArgb()
+    fun surfaceAltAndroidColorInt(): Int = surfaceVariantColor.toArgb()
+    fun inkAndroidColorInt(): Int = inkColor.toArgb()
+    fun inkMutedAndroidColorInt(): Int = inkMutedColor.toArgb()
+    fun borderAndroidColorInt(): Int = outlineVariantColor.toArgb()
+    fun borderStrongAndroidColorInt(): Int = outlineStrongColor.toArgb()
+    fun positiveAndroidColorInt(): Int = primaryColor.toArgb()
+    fun positiveBgAndroidColorInt(): Int = primaryContainerColor.toArgb()
+    fun warningAndroidColorInt(): Int = secondaryColor.darken(0.42f).toArgb()
+    fun warningBgAndroidColorInt(): Int = secondaryContainerColor.toArgb()
+    fun negativeAndroidColorInt(): Int = errorColor.darken(0.22f).toArgb()
+    fun negativeBgAndroidColorInt(): Int = errorContainerColor.toArgb()
 
     /** The effective color of one brand slot, for the Settings swatch UI. */
     fun brandSlotColor(slot: String, dark: Boolean): Color = when (slot) {
@@ -665,7 +697,7 @@ val BrandColorSlots = listOf(
 )
 
 val LocalAppThemeOption = staticCompositionLocalOf { AppThemeOption.OCEAN }
-val LocalSemanticColors = staticCompositionLocalOf { LightSemanticColors }
+val LocalSemanticColors = staticCompositionLocalOf { AppThemeOption.OCEAN.semanticColors(false) }
 
 // One shape system for the whole app, Mizan style: slight rounding only,
 // never pill-shaped controls.
@@ -690,7 +722,7 @@ fun HassanAgroTheme(
         ThemeAppearanceMode.DARK -> true
     }
     val option = AppThemeOption.fromKey(themeKey).withBrandOverrides(brandOverrides)
-    val semanticColors = if (useDarkTheme) DarkSemanticColors else LightSemanticColors
+    val semanticColors = option.semanticColors(useDarkTheme)
     val view = LocalView.current
 
     if (!view.isInEditMode) {

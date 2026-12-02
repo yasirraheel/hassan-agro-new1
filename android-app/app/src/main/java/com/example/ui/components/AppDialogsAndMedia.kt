@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.ui.theme.LocalSemanticColors
 import coil.compose.AsyncImage
 import java.io.File
 
@@ -363,6 +364,7 @@ fun ProofImageViewerDialog(
     imagePath: String,
     onDismiss: () -> Unit
 ) {
+    val semantic = LocalSemanticColors.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
@@ -370,7 +372,7 @@ fun ProofImageViewerDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.92f))
+                .background(semantic.scrim.copy(alpha = 0.92f))
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
@@ -385,7 +387,7 @@ fun ProofImageViewerDialog(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = semantic.onScrim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -394,7 +396,7 @@ fun ProofImageViewerDialog(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("proof_viewer_close_btn")
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "Close preview", tint = Color.White)
+                    Icon(Icons.Default.Close, contentDescription = "Close preview", tint = semantic.onScrim)
                 }
             }
 
