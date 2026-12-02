@@ -10,10 +10,10 @@
 </div>
 
 @if(isset($unverifiedBusinesses) && $unverifiedBusinesses->isNotEmpty())
-<div class="card" style="margin-bottom:18px; border-color:#F59E0B; background:rgba(245, 158, 11, 0.06);">
+<div class="card" style="margin-bottom:18px; border-color:var(--warn-border); background:var(--warn-bg);">
     <div class="card-header" style="margin-bottom:10px;">
         <div>
-            <h2 class="card-title" style="color:#B45309;">Pending Email Verification ({{ $unverifiedBusinesses->count() }})</h2>
+            <h2 class="card-title" style="color:var(--warn);">Pending Email Verification ({{ $unverifiedBusinesses->count() }})</h2>
             <div style="font-size:12.5px; color:var(--muted); margin-top:2px;">
                 These businesses were registered from the app, but their owner has not completed OTP verification yet. You can verify their email manually below so they can sign in right away.
             </div>
@@ -85,7 +85,7 @@
                     @php
                         $invStat = $invoiceCounts[$b->id] ?? null;
                         $tKey = strtoupper((string)($b->theme_key ?? 'OCEAN'));
-                        $tInfo = $themes[$tKey] ?? ['label' => $tKey, 'primary' => '#0D47A1'];
+                        $tInfo = $themes[$tKey] ?? ['label' => $tKey, 'primary' => '#038C3F'];
                         $bObj = (array) $b;
                         $bObj['product_categories_csv'] = implode(', ', json_decode((string)($b->product_categories_json ?? ''), true) ?: []);
                         $bObj['expense_categories_csv'] = implode(', ', json_decode((string)($b->expense_categories_json ?? ''), true) ?: []);
@@ -148,7 +148,7 @@
                                 ];
                             @endphp
                             <button type="button" class="btn btn-sm"
-                                    style="border-color:rgba(245,158,11,0.55); color:#B45309;"
+                                    style="border-color:var(--warn-border); color:var(--warn);"
                                     onclick='openResetBusinessModal(@json($b->id), @json($b->name), @json($bCounts))'>
                                 Reset Data
                             </button>
@@ -172,7 +172,7 @@
 </div>
 
 @if(isset($resetSnapshots) && $resetSnapshots->isNotEmpty())
-<div class="card" style="margin-top:18px; border-color:rgba(13, 71, 161, 0.25);">
+<div class="card" style="margin-top:18px;">
     <div class="card-header" style="margin-bottom:10px;">
         <div>
             <h2 class="card-title">Business Reset Backups (Full Soft-Reset Restore)</h2>
@@ -252,7 +252,7 @@
                                       data-confirm-message="All products, invoices, customers, expenses, vendors, ledger entries, and stock returns from this snapshot will be restored and synced back to mobile devices."
                                       data-confirm-btn="Restore Full Business">
                                     @csrf
-                                    <button type="submit" class="btn btn-sm btn-primary">♻️ Restore Full Business</button>
+                                    <button type="submit" class="btn btn-sm btn-primary">Restore Full Business</button>
                                 </form>
                             @else
                                 <span style="font-size:12px; color:var(--muted);">Recovered</span>
@@ -270,12 +270,12 @@
 <div class="modal-backdrop" id="resetBusinessModal">
     <div class="modal" style="max-width:560px;">
         <div class="card-header">
-            <h2 class="card-title" style="color:var(--danger);">⚠️ Soft Reset Entire Business</h2>
+            <h2 class="card-title" style="color:var(--danger);">Soft Reset Entire Business</h2>
             <button type="button" class="btn btn-sm" onclick="closeModal('resetBusinessModal')">✕</button>
         </div>
         <form id="resetBusinessForm" method="POST" action="">
             @csrf
-            <div style="padding:12px 14px; border-radius:10px; background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.35); margin-bottom:14px;">
+            <div style="padding:12px 14px; border-radius:12px; background:var(--danger-bg); border:1px solid var(--danger-border); margin-bottom:14px;">
                 <div style="font-weight:700; color:var(--danger); margin-bottom:4px;">
                     CAUTION: Resetting "<span id="resetBizNameDisplay"></span>"
                 </div>
@@ -302,7 +302,7 @@
             </div>
 
             <div class="field" style="margin-bottom:16px;">
-                <label style="font-weight:700; color:var(--danger);">Type <code style="padding:2px 6px; border-radius:4px; background:rgba(239,68,68,0.12);">DELETE</code> to unlock Soft Reset *</label>
+                <label style="font-weight:700; color:var(--danger);">Type <code style="padding:2px 6px; border-radius:4px; background:var(--danger-bg);">DELETE</code> to unlock Soft Reset *</label>
                 <input class="input" name="confirm_text" id="reset_confirm_input" autocomplete="off"
                        placeholder="Type DELETE here" oninput="updateResetButtonState()"
                        style="font-weight:700; letter-spacing:1px;">
@@ -567,7 +567,7 @@ function openResetBusinessModal(bizId, bizName, counts) {
         ['Ledger & Returns', (counts.vendor_transactions || 0) + (counts.stock_returns || 0)],
     ];
     document.getElementById('resetCountsSummary').innerHTML = items.map(([label, val]) =>
-        '<div style="padding:8px 10px; border-radius:8px; border:1px solid var(--border); background:var(--surface-2, rgba(148,163,184,0.08));">' +
+        '<div style="padding:8px 10px; border-radius:10px; border:1px solid var(--border); background:var(--surface-soft);">' +
         '<div style="color:var(--muted); font-size:11px;">' + label + '</div>' +
         '<div style="font-weight:700; font-size:15px;">' + Number(val).toLocaleString() + '</div>' +
         '</div>'

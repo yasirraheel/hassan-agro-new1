@@ -48,7 +48,7 @@
                                     @foreach($u->business_ids as $bId)
                                         @php $isOwned = in_array($bId, $u->owned_business_ids ?? [], true); @endphp
                                         <span class="badge {{ $isOwned ? 'badge-amber' : 'badge-blue' }}">
-                                            🏢 {{ $bizMap[$bId]->name ?? $bId }}{{ $isOwned ? ' (Owner)' : '' }}
+                                            {{ $bizMap[$bId]->name ?? $bId }}{{ $isOwned ? ' (Owner)' : '' }}
                                         </span>
                                     @endforeach
                                 </div>
