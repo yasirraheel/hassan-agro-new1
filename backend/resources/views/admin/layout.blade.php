@@ -12,6 +12,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>@yield('title', 'Admin Panel') - Business Manager</title>
+    @include('admin.partials.favicon')
     <script>
         (function() {
             try {
