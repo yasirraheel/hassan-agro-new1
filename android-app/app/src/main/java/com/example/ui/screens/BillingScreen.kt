@@ -743,7 +743,7 @@ private fun PosProductTile(
     val tierPrice = product.priceForTier(pricingTier)
     val currency = business.resolvedCurrency()
 
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         modifier = Modifier
             .fillMaxWidth()
             .testTag("pos_tile_${product.id}")
@@ -858,7 +858,7 @@ private fun PosProductTile(
 
 @Composable
 private fun SalesMetricChip(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
@@ -895,7 +895,7 @@ private fun SalesInvoiceCard(
         else -> semantic.warningBg to semantic.warningFg
     }
 
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,

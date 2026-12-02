@@ -99,6 +99,16 @@ import com.example.viewmodel.AppViewModel
 import com.example.viewmodel.InventoryFilter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ripple
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 object NavRoutes {
     const val DASHBOARD = "dashboard"
@@ -345,7 +355,6 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = currentRoute != NavRoutes.SETTINGS,
         drawerContent = {
             AppNavigationDrawerSheet(
                 activeBusiness = activeBusiness,
@@ -422,25 +431,33 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
-                    if (currentRoute != NavRoutes.SETTINGS) {
-                        TopAppBar(
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                scrolledContainerColor = MaterialTheme.colorScheme.surface
-                            ),
-                            navigationIcon = {
-                                IconButton(
-                                    onClick = { scope.launch { drawerState.open() } },
-                                    modifier = Modifier.testTag("top_bar_menu_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Menu,
-                                        contentDescription = stringResource(R.string.cd_open_drawer),
-                                        tint = MaterialTheme.colorScheme.onBackground
-                                    )
-                                }
-                            },
-                            title = {
+                    // Mizan top bar, on every screen without exception: plain
+                    // bar on the background color, drawer button on the left,
+                    // three-dot menu on the right, gold line underneath.
+                    var overflowOpen by remember { mutableStateOf(false) }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.background)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                                .padding(horizontal = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { scope.launch { drawerState.open() } },
+                                modifier = Modifier.testTag("top_bar_menu_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = stringResource(R.string.cd_open_drawer),
+                                    tint = MaterialTheme.colorScheme.onBackground
+                                )
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
                                 BusinessSwitcherPill(
                                     activeBusiness = activeBusiness,
                                     businessCount = businesses.size,
@@ -450,53 +467,156 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                         }
                                     }
                                 )
-                            },
-                            actions = {
-                                SyncStatusBadge(
-                                    syncState = syncState,
-                                    serverConfig = serverConfig,
-                                    pendingCount = pendingSyncCount,
-                                    onClick = {
-                                        if (serverConfig.isConfigured) {
-                                            viewModel.syncNow()
-                                        } else {
-                                            openSettings(SettingsTabKey.SYNC)
-                                        }
+                            }
+                            SyncStatusBadge(
+                                syncState = syncState,
+                                serverConfig = serverConfig,
+                                pendingCount = pendingSyncCount,
+                                onClick = {
+                                    if (serverConfig.isConfigured) {
+                                        viewModel.syncNow()
+                                    } else {
+                                        openSettings(SettingsTabKey.SYNC)
                                     }
-                                )
-                                Spacer(Modifier.width(4.dp))
+                                }
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Box {
                                 IconButton(
-                                    onClick = { openSettings(SettingsTabKey.BUSINESSES) },
-                                    modifier = Modifier.testTag("top_bar_settings_button")
+                                    onClick = { overflowOpen = true },
+                                    modifier = Modifier.testTag("top_bar_overflow_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Settings,
-                                        contentDescription = stringResource(R.string.cd_open_settings),
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "More options",
                                         tint = MaterialTheme.colorScheme.onBackground
                                     )
                                 }
+                                DropdownMenu(
+                                    expanded = overflowOpen,
+                                    onDismissRequest = { overflowOpen = false },
+                                    modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Settings", maxLines = 1) },
+                                        onClick = {
+                                            overflowOpen = false
+                                            openSettings(SettingsTabKey.BUSINESSES)
+                                        },
+                                        modifier = Modifier.testTag("top_bar_settings_button")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Sync Now", maxLines = 1) },
+                                        onClick = {
+                                            overflowOpen = false
+                                            if (serverConfig.isConfigured) {
+                                                viewModel.syncNow()
+                                            } else {
+                                                openSettings(SettingsTabKey.SYNC)
+                                            }
+                                        }
+                                    )
+                                    if (canManageBusinesses || businesses.size > 1) {
+                                        DropdownMenuItem(
+                                            text = { Text("Switch Business", maxLines = 1) },
+                                            onClick = {
+                                                overflowOpen = false
+                                                showBusinessSwitcher = true
+                                            }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Sign Out", maxLines = 1) },
+                                        onClick = {
+                                            overflowOpen = false
+                                            viewModel.logout()
+                                        }
+                                    )
+                                }
                             }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .background(MaterialTheme.colorScheme.secondary)
                         )
                     }
                 },
             bottomBar = {
-                if (!useNavigationRail && currentRoute != NavRoutes.SETTINGS) {
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                        allowedDestinations.forEach { dest ->
-                            val selected = currentRoute == dest.route
-                            val label = stringResource(dest.labelRes)
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTopLevel(dest.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = label
-                                    )
-                                },
-                                label = { Text(label) },
-                                modifier = Modifier.testTag("nav_${dest.route}")
+                if (!useNavigationRail) {
+                    // Mizan bottom bar, on every screen without exception:
+                    // floating rounded bar on the surface color, a gold
+                    // accent line across the top inside it, and a green
+                    // pill behind the active tab.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 8.dp, vertical = 8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(MaterialTheme.colorScheme.secondary)
                             )
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                allowedDestinations.forEach { dest ->
+                                    val selected = currentRoute == dest.route
+                                    val label = stringResource(dest.labelRes)
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(
+                                                if (selected) MaterialTheme.colorScheme.primary
+                                                else MaterialTheme.colorScheme.surface
+                                            )
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = ripple(color = MaterialTheme.colorScheme.tertiaryContainer)
+                                            ) { navigateTopLevel(dest.route) }
+                                            .padding(vertical = 7.dp)
+                                            .testTag("nav_${dest.route}"),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = label,
+                                            tint = if (selected) {
+                                                MaterialTheme.colorScheme.onPrimary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.height(21.dp)
+                                        )
+                                        Text(
+                                            text = label,
+                                            fontSize = 10.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onPrimary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -507,9 +627,9 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useNavigationRail && currentRoute != NavRoutes.SETTINGS) {
+                if (useNavigationRail) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = MaterialTheme.colorScheme.background,
                         modifier = Modifier.fillMaxHeight()
                     ) {
                         allowedDestinations.forEach { dest ->
@@ -525,6 +645,13 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                     )
                                 },
                                 label = { Text(label) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    indicatorColor = MaterialTheme.colorScheme.primary,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
                                 modifier = Modifier.testTag("rail_${dest.route}")
                             )
                         }

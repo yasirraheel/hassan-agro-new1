@@ -210,7 +210,7 @@ fun TeamManagementSection(
             }
         } else if (teamState.users.isEmpty()) {
             item {
-                Surface(
+                Surface(shadowElevation = 1.5.dp, 
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -226,7 +226,7 @@ fun TeamManagementSection(
         } else {
             items(teamState.users, key = { it.id }) { member ->
                 val isSelf = member.id == authSession.userId
-                Surface(
+                Surface(shadowElevation = 1.5.dp, 
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(
@@ -398,7 +398,7 @@ fun TeamManagementSection(
         }
 
         items(teamState.roles, key = { it.id }) { role ->
-            Surface(
+            Surface(shadowElevation = 1.5.dp, 
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -859,7 +859,7 @@ private fun PermissionsCheckboxList(
     selectedKeys: Set<String>,
     onToggle: (String) -> Unit
 ) {
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)

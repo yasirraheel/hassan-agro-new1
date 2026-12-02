@@ -1185,7 +1185,7 @@ private fun KpiCard(
 ) {
     // Mizan KPI card: accent bar across the top, uppercase muted label,
     // bold ink value.
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,

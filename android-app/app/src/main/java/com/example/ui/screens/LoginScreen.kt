@@ -164,7 +164,7 @@ fun LoginScreen(
             }
 
             if (authState.otpRequired) {
-                Surface(
+                Surface(shadowElevation = 1.5.dp, 
                     shape = MaterialTheme.shapes.extraLarge,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -381,7 +381,7 @@ fun LoginScreen(
             }
 
             // Main Form Card
-            Surface(
+            Surface(shadowElevation = 1.5.dp, 
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),

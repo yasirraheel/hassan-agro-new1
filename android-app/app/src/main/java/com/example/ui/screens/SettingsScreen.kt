@@ -265,7 +265,7 @@ fun SettingsScreen(
                 ) {
                     // Signed-In Admin Account & RBAC Card
                     item {
-                        Surface(
+                        Surface(shadowElevation = 1.5.dp, 
                             shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -368,7 +368,7 @@ fun SettingsScreen(
 
                     // Appearance (Dark / Light / System) Card (available to all roles)
                     item {
-                        Surface(
+                        Surface(shadowElevation = 1.5.dp, 
                             shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -427,7 +427,7 @@ fun SettingsScreen(
                     item {
                         val effectiveTheme = AppThemeOption.fromKey(activeBusiness.themeKey)
                             .withBrandOverrides(brandColorOverrides)
-                        Surface(
+                        Surface(shadowElevation = 1.5.dp, 
                             shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -630,7 +630,7 @@ fun SettingsScreen(
                     // Simple 1-tap Sync button for restricted staff (no server config tinkering)
                     if (isRestrictedStaff) {
                         item {
-                            Surface(
+                            Surface(shadowElevation = 1.5.dp, 
                                 shape = MaterialTheme.shapes.large,
                                 color = MaterialTheme.colorScheme.surface,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -701,7 +701,7 @@ fun SettingsScreen(
                             val isSelected = biz.id == activeBusiness.id
                             val bizTheme = AppThemeOption.fromKey(biz.themeKey)
                             val accentColor = if (semantic.isDark) bizTheme.darkPrimaryColor else bizTheme.primaryColor
-                            Surface(
+                            Surface(shadowElevation = 1.5.dp, 
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onSwitchBusiness(biz.id) }
@@ -1093,7 +1093,7 @@ private fun CloudSyncTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Surface(
+        Surface(shadowElevation = 1.5.dp, 
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -1131,7 +1131,7 @@ private fun CloudSyncTab(
             }
         }
 
-        Surface(
+        Surface(shadowElevation = 1.5.dp, 
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -1937,7 +1937,7 @@ private fun QuickPricingMarginSettingsCard(
         mrpStep = mrpStep.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
     )
 
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -2126,7 +2126,7 @@ private fun QuickSalesTaxSettingsCard(
         append(" • ${presets.size} presets")
     }
 
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)

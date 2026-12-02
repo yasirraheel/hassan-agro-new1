@@ -64,6 +64,12 @@ import com.example.data.local.ServerSyncConfig
 import com.example.data.local.ThemeAppearanceMode
 import com.example.ui.screens.SettingsTabKey
 import com.example.viewmodel.SyncUiState
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ripple
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.unit.sp
 
 data class DrawerDestinationItem(
     val route: String,
@@ -101,115 +107,68 @@ fun AppNavigationDrawerSheet(
     modifier: Modifier = Modifier
 ) {
     val isRestrictedStaff = !canManageBusinesses && !canManageTeam && !canManageSettings
-    val itemPadding = NavigationDrawerItemDefaults.ItemPadding
-    val itemColors = NavigationDrawerItemDefaults.colors(
-        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-        selectedIconColor = MaterialTheme.colorScheme.primary,
-        selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        unselectedTextColor = MaterialTheme.colorScheme.onSurface
-    )
 
+    // Mizan drawer sheet: square corners, background color, 300 dp, so
+    // the drawer reads as one piece with the top bar.
     ModalDrawerSheet(
         modifier = modifier
-            .widthIn(min = 280.dp, max = 320.dp)
+            .width(300.dp)
             .fillMaxHeight()
             .testTag("app_navigation_drawer"),
-        drawerContainerColor = MaterialTheme.colorScheme.surface,
+        drawerShape = RectangleShape,
+        drawerContainerColor = MaterialTheme.colorScheme.background,
         drawerContentColor = MaterialTheme.colorScheme.onSurface
     ) {
         Column(modifier = Modifier.fillMaxHeight()) {
-            // Branded Business & User Header
-            Box(
+            // Mizan drawer header: brand tile and app name, then the
+            // business name and the signed-in user line.
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
                     .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .padding(18.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        BusinessLogoAvatar(
-                            business = activeBusiness,
-                            size = 48.dp
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    BusinessLogoAvatar(
+                        business = activeBusiness,
+                        size = 46.dp,
+                        shape = RoundedCornerShape(13.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Business Manager",
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = activeBusiness.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = activeBusiness.tagline.ifBlank { activeBusiness.currencySymbol },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    // Active signed-in user identity card
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Badge,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = authSession.userName.ifBlank { "Admin" },
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (authSession.userEmail.isNotBlank()) {
-                                    Text(
-                                        text = authSession.userEmail,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Text(
-                                    text = authSession.roleName.ifBlank { "Staff" },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
+                        Text(
+                            text = activeBusiness.tagline.ifBlank { "Inventory \u2022 POS \u2022 Profit & Loss" },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = activeBusiness.name,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${authSession.userName.ifBlank { "Admin" }} \u2022 ${authSession.roleName.ifBlank { "Staff" }}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -219,66 +178,57 @@ fun AppNavigationDrawerSheet(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(vertical = 10.dp)
+                    .padding(vertical = 8.dp)
             ) {
                 DrawerSectionTitle(stringResource(R.string.drawer_section_workspace))
 
                 destinations.forEach { dest ->
                     val selected = currentRoute == dest.route
-                    NavigationDrawerItem(
-                        label = {
-                            Text(
-                                text = dest.label,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
+                    MizanDrawerRow(
+                        label = dest.label,
                         selected = selected,
                         onClick = { onNavigateRoute(dest.route) },
                         icon = {
                             Icon(
                                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                contentDescription = dest.label
+                                contentDescription = dest.label,
+                                tint = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(20.dp)
                             )
                         },
-                        colors = itemColors,
-                        modifier = Modifier
-                            .padding(itemPadding)
-                            .testTag("drawer_nav_${dest.route}")
+                        modifier = Modifier.testTag("drawer_nav_${dest.route}")
                     )
                 }
 
                 if (canInventory) {
-                    NavigationDrawerItem(
-                        label = {
-                            Text(
-                                text = "Vendors & Accounts",
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
+                    MizanDrawerRow(
+                        label = "Vendors & Accounts",
                         selected = false,
                         onClick = onOpenVendors,
                         icon = {
                             Icon(
                                 imageVector = Icons.Default.Storefront,
-                                contentDescription = "Vendors & Accounts"
+                                contentDescription = "Vendors & Accounts",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
                             )
                         },
-                        colors = itemColors,
-                        modifier = Modifier
-                            .padding(itemPadding)
-                            .testTag("drawer_nav_vendors")
+                        modifier = Modifier.testTag("drawer_nav_vendors")
                     )
-                    NavigationDrawerItem(
-                        label = {
-                            Text(
-                                text = "Stock Returns",
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    MizanDrawerRow(
+                        label = "Stock Returns",
+                        selected = false,
+                        onClick = onOpenStockReturns,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.AssignmentReturn,
+                                contentDescription = "Stock Returns",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
                             )
                         },
                         badge = if (pendingReturnCount > 0) {
@@ -297,26 +247,9 @@ fun AppNavigationDrawerSheet(
                                 }
                             }
                         } else null,
-                        selected = false,
-                        onClick = onOpenStockReturns,
-                        icon = {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.AssignmentReturn,
-                                contentDescription = "Stock Returns"
-                            )
-                        },
-                        colors = itemColors,
-                        modifier = Modifier
-                            .padding(itemPadding)
-                            .testTag("drawer_nav_stock_returns")
+                        modifier = Modifier.testTag("drawer_nav_stock_returns")
                     )
                 }
-
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant
-                )
 
                 DrawerSectionTitle(stringResource(R.string.drawer_section_management))
 
@@ -326,71 +259,53 @@ fun AppNavigationDrawerSheet(
                 } else {
                     stringResource(R.string.drawer_settings_customization)
                 }
-                NavigationDrawerItem(
-                    label = {
-                        Text(
-                            text = settingsLabel,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
+                MizanDrawerRow(
+                    label = settingsLabel,
                     selected = false,
                     onClick = { onOpenSettings(SettingsTabKey.BUSINESSES) },
                     icon = {
                         Icon(
                             imageVector = Icons.Outlined.Settings,
-                            contentDescription = settingsLabel
+                            contentDescription = settingsLabel,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
                         )
                     },
-                    colors = itemColors,
-                    modifier = Modifier
-                        .padding(itemPadding)
-                        .testTag("drawer_settings")
+                    modifier = Modifier.testTag("drawer_settings")
                 )
 
                 // Team & Roles shortcut (owners / managers only)
                 if (canManageTeam) {
                     val teamLabel = stringResource(R.string.drawer_team_roles)
-                    NavigationDrawerItem(
-                        label = {
-                            Text(
-                                text = teamLabel,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
+                    MizanDrawerRow(
+                        label = teamLabel,
                         selected = false,
                         onClick = { onOpenSettings(SettingsTabKey.TEAM) },
                         icon = {
                             Icon(
                                 imageVector = Icons.Outlined.AdminPanelSettings,
-                                contentDescription = teamLabel
+                                contentDescription = teamLabel,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
                             )
                         },
-                        colors = itemColors,
-                        modifier = Modifier
-                            .padding(itemPadding)
-                            .testTag("drawer_team_roles")
+                        modifier = Modifier.testTag("drawer_team_roles")
                     )
                 }
 
                 // Server Sync settings shortcut (owners / settings managers)
                 if (canManageSettings || canManageBusinesses) {
                     val syncSettingsLabel = stringResource(R.string.drawer_server_sync)
-                    NavigationDrawerItem(
-                        label = {
-                            Text(
-                                text = syncSettingsLabel,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
+                    MizanDrawerRow(
+                        label = syncSettingsLabel,
                         selected = false,
                         onClick = { onOpenSettings(SettingsTabKey.SYNC) },
                         icon = {
                             Icon(
                                 imageVector = Icons.Outlined.CloudSync,
-                                contentDescription = syncSettingsLabel
+                                contentDescription = syncSettingsLabel,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
                             )
                         },
                         badge = if (pendingSyncCount > 0) {
@@ -398,65 +313,48 @@ fun AppNavigationDrawerSheet(
                                 DrawerCountBadge(text = "$pendingSyncCount")
                             }
                         } else null,
-                        colors = itemColors,
-                        modifier = Modifier
-                            .padding(itemPadding)
-                            .testTag("drawer_server_sync")
+                        modifier = Modifier.testTag("drawer_server_sync")
                     )
                 }
 
                 // Switch / Add Business shortcut
                 if (canManageBusinesses || businessCount > 1) {
                     val switchLabel = stringResource(R.string.drawer_switch_business)
-                    NavigationDrawerItem(
-                        label = {
-                            Text(
-                                text = switchLabel,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
+                    MizanDrawerRow(
+                        label = switchLabel,
                         selected = false,
                         onClick = onOpenBusinessSwitcher,
                         icon = {
                             Icon(
                                 imageVector = Icons.Default.Storefront,
-                                contentDescription = switchLabel
+                                contentDescription = switchLabel,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
                             )
                         },
                         badge = {
                             DrawerCountBadge(text = "$businessCount")
                         },
-                        colors = itemColors,
-                        modifier = Modifier
-                            .padding(itemPadding)
-                            .testTag("drawer_switch_business")
+                        modifier = Modifier.testTag("drawer_switch_business")
                     )
                 }
 
                 // Quick Stock Barcode Scanner
                 if (canInventory) {
                     val scanLabel = stringResource(R.string.drawer_scan_barcode)
-                    NavigationDrawerItem(
-                        label = {
-                            Text(
-                                text = scanLabel,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
+                    MizanDrawerRow(
+                        label = scanLabel,
                         selected = false,
                         onClick = onScanStockBarcode,
                         icon = {
                             Icon(
                                 imageVector = Icons.Default.QrCodeScanner,
-                                contentDescription = scanLabel
+                                contentDescription = scanLabel,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
                             )
                         },
-                        colors = itemColors,
-                        modifier = Modifier
-                            .padding(itemPadding)
-                            .testTag("drawer_scan_barcode")
+                        modifier = Modifier.testTag("drawer_scan_barcode")
                     )
                 }
 
@@ -468,14 +366,8 @@ fun AppNavigationDrawerSheet(
                     pendingSyncCount > 0 -> "$pendingSyncCount pending"
                     else -> "Synced"
                 }
-                NavigationDrawerItem(
-                    label = {
-                        Text(
-                            text = syncNowLabel,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
+                MizanDrawerRow(
+                    label = syncNowLabel,
                     selected = false,
                     onClick = onSyncNow,
                     icon = {
@@ -492,7 +384,9 @@ fun AppNavigationDrawerSheet(
                                     pendingSyncCount > 0 -> Icons.Default.Sync
                                     else -> Icons.Default.CloudDone
                                 },
-                                contentDescription = syncNowLabel
+                                contentDescription = syncNowLabel,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     },
@@ -504,13 +398,12 @@ fun AppNavigationDrawerSheet(
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
-                            }
+                            },
+                            maxLines = 1,
+                            softWrap = false
                         )
                     },
-                    colors = itemColors,
-                    modifier = Modifier
-                        .padding(itemPadding)
-                        .testTag("drawer_sync_now")
+                    modifier = Modifier.testTag("drawer_sync_now")
                 )
             }
 
@@ -555,38 +448,39 @@ fun AppNavigationDrawerSheet(
                     }
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            // Mizan sign out: plain row under a hairline, error colored.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(1.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant)
+            )
+            val signOutLabel = stringResource(R.string.drawer_sign_out)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = ripple(color = MaterialTheme.colorScheme.tertiaryContainer)
+                    ) { onSignOut() }
                     .navigationBarsPadding()
-                    .padding(vertical = 8.dp)
+                    .padding(horizontal = 22.dp, vertical = 15.dp)
+                    .testTag("drawer_sign_out"),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                val signOutLabel = stringResource(R.string.drawer_sign_out)
-                NavigationDrawerItem(
-                    label = {
-                        Text(
-                            text = signOutLabel,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    selected = false,
-                    onClick = onSignOut,
-                    icon = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = signOutLabel
-                        )
-                    },
-                    colors = NavigationDrawerItemDefaults.colors(
-                        unselectedIconColor = MaterialTheme.colorScheme.error,
-                        unselectedTextColor = MaterialTheme.colorScheme.error
-                    ),
-                    modifier = Modifier
-                        .padding(itemPadding)
-                        .testTag("drawer_sign_out")
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Logout,
+                    contentDescription = signOutLabel,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = signOutLabel,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1
                 )
             }
         }
@@ -597,11 +491,54 @@ fun AppNavigationDrawerSheet(
 private fun DrawerSectionTitle(text: String) {
     Text(
         text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
+        fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+        modifier = Modifier.padding(start = 22.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+        maxLines = 1
     )
+}
+
+/** One drawer row, Mizan style: soft 12 dp corners, green fill when selected. */
+@Composable
+private fun MizanDrawerRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    badge: (@Composable () -> Unit)? = null
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) scheme.primary else scheme.background)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(color = scheme.tertiaryContainer)
+            ) { onClick() }
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        icon()
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) scheme.onPrimary else scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (badge != null) {
+            Spacer(Modifier.width(8.dp))
+            badge()
+        }
+    }
 }
 
 @Composable

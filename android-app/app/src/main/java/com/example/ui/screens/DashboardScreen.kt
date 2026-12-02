@@ -189,7 +189,7 @@ fun DashboardScreen(
                 ) {
                     DashboardPeriod.entries.forEach { period ->
                         val isSelected = selectedPeriod == period
-                        Surface(
+                        Surface(shadowElevation = 1.5.dp, 
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { onPeriodChange(period) }
@@ -350,7 +350,7 @@ fun DashboardScreen(
 
             // Full Accounting Breakdown Card (Operating Expenses vs Stock Purchases vs Inventory Capital)
             item {
-                Surface(
+                Surface(shadowElevation = 1.5.dp, 
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -441,7 +441,7 @@ fun DashboardScreen(
                 .sumOf { kotlin.math.abs(it) }
 
             item {
-                Surface(
+                Surface(shadowElevation = 1.5.dp, 
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(
@@ -664,7 +664,7 @@ fun DashboardScreen(
                 items(periodInvoices.take(6), key = { it.invoice.id }) { entry ->
                     val statusEnum = InvoicePaymentStatus.fromName(entry.invoice.paymentStatus)
                     val performerName = entry.invoice.performedByName.trim().ifBlank { "System" }
-                    Surface(
+                    Surface(shadowElevation = 1.5.dp, 
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { selectedDetailInvoice = entry }
@@ -1054,7 +1054,7 @@ private fun PnlDetailCell(
     // Mizan KPI cell: plain surface card, accent bar across the top,
     // uppercase muted label, bold value. (The bg tint parameter is kept
     // for the existing call sites but the card itself stays neutral.)
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
@@ -1138,7 +1138,7 @@ private fun QuickActionTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         modifier = modifier
             .testTag(testTag)
             .clickable(onClick = onClick),
@@ -1182,7 +1182,7 @@ private fun AlertSummaryCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         modifier = modifier
             .testTag(testTag)
             .clickable(onClick = onClick),

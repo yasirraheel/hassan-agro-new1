@@ -265,7 +265,7 @@ private fun CustomerMetricBox(
     accent: Color,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
@@ -309,7 +309,7 @@ private fun CustomerDirectoryCard(
     val tier = PricingTier.fromName(customer.pricingTier)
     val hasCredit = creditDue > 0.01
 
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         modifier = Modifier
             .fillMaxWidth()
             .testTag("customer_card_${customer.id}"),

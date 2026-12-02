@@ -574,7 +574,7 @@ fun PosCheckoutSheet(
             }
         }
 
-        Surface(
+        Surface(shadowElevation = 1.5.dp, 
             shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -955,7 +955,7 @@ fun CustomerPickerBottomSheet(
                     items(filtered, key = { it.id }) { customer ->
                         val (_, due) = remember(customer, invoices) { computeCustomerStats(customer, invoices) }
                         val isSelected = customer.id == selectedCustomerId
-                        Surface(
+                        Surface(shadowElevation = 1.5.dp, 
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onPick(customer) }
@@ -1023,7 +1023,7 @@ private fun PosCartLineRow(
     val currency = business.resolvedCurrency()
     var rateText by remember(line.product.id, line.unitPrice) { mutableStateOf(line.unitPrice.toString()) }
 
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, if (isExpired) semantic.negativeFg else MaterialTheme.colorScheme.outlineVariant)

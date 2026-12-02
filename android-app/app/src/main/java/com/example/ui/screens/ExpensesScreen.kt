@@ -127,7 +127,7 @@ fun ExpensesScreen(
                 .fillMaxSize()
                 .widthIn(max = 760.dp)
         ) {
-            Surface(
+            Surface(shadowElevation = 1.5.dp, 
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -251,7 +251,7 @@ fun ExpensesScreen(
                 ) {
                     items(filteredExpenses, key = { it.id }) { expense ->
                         val hasProof = !expense.proofImagePath.isNullOrBlank() && File(expense.proofImagePath).exists()
-                        Surface(
+                        Surface(shadowElevation = 1.5.dp, 
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { editingExpense = expense },

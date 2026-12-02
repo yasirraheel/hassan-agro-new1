@@ -749,7 +749,7 @@ private fun VendorAccountCard(
     onDelete: () -> Unit
 ) {
     val semantic = LocalSemanticColors.current
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onOpenLedger)
@@ -1352,7 +1352,7 @@ private fun VendorLedgerDialog(
                 }
                 val hasProof = !tx.proofImagePath.isNullOrBlank() && File(tx.proofImagePath).exists()
 
-                Surface(
+                Surface(shadowElevation = 1.5.dp, 
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -1666,7 +1666,7 @@ private fun StockReturnCard(
         StockReturnStatus.REJECTED -> semantic.negativeBg to semantic.negativeFg
     }
 
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         modifier = Modifier
             .fillMaxWidth()
             .testTag("stock_return_card_${item.id}"),

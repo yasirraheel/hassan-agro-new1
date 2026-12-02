@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
@@ -203,7 +204,7 @@ fun CompactSearchBar(
     modifier: Modifier = Modifier,
     testTagName: String = "compact_search_input"
 ) {
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         modifier = modifier.height(48.dp),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
@@ -461,7 +462,7 @@ fun EditableTagListEditor(
             ) {
                 items.forEachIndexed { idx, item ->
                     val isSelectedForEdit = activeEditIdx == idx
-                    Surface(
+                    Surface(shadowElevation = 1.5.dp, 
                         shape = RoundedCornerShape(10.dp),
                         color = if (isSelectedForEdit) MaterialTheme.colorScheme.primaryContainer
                         else MaterialTheme.colorScheme.surface,
@@ -615,7 +616,8 @@ fun EditableTagListEditor(
 fun BusinessLogoAvatar(
     business: BusinessEntity,
     size: Dp = 36.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = CircleShape
 ) {
     val logoPath = business.logoFilePath
     val hasCustomLogo = !logoPath.isNullOrBlank() && File(logoPath).exists()
@@ -629,11 +631,11 @@ fun BusinessLogoAvatar(
             .ifBlank { "BM" }
     }
 
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         modifier = modifier
             .size(size)
-            .clip(CircleShape),
-        shape = CircleShape,
+            .clip(shape),
+        shape = shape,
         color = if (hasCustomLogo) MaterialTheme.colorScheme.surface else theme.primaryColor,
         border = BorderStroke(1.dp, if (hasCustomLogo) MaterialTheme.colorScheme.outlineVariant else theme.primaryColor)
     ) {
@@ -820,7 +822,7 @@ fun EmptyStateCard(
     actionTestTag: String = "empty_state_action",
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
@@ -917,7 +919,7 @@ fun BusinessSwitcherSheet(
                 val bizTheme = AppThemeOption.fromKey(biz.themeKey)
                 val accent = if (isDark) bizTheme.darkPrimaryColor else bizTheme.primaryColor
                 val selectedBg = if (isDark) bizTheme.darkPrimaryContainerColor else bizTheme.primaryContainerColor.copy(alpha = 0.55f)
-                Surface(
+                Surface(shadowElevation = 1.5.dp, 
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)

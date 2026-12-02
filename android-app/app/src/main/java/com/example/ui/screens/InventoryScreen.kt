@@ -486,7 +486,7 @@ private fun ProductStockCard(
     val isLowStock = product.stockQty <= product.lowStockThreshold
     val currency = business.resolvedCurrency()
 
-    Surface(
+    Surface(shadowElevation = 1.5.dp, 
         modifier = Modifier
             .fillMaxWidth()
             .testTag("product_card_${product.id}")
