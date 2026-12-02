@@ -471,6 +471,7 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                     }
                                 )
                             }
+                            Spacer(Modifier.width(8.dp))
                             SyncStatusBadge(
                                 syncState = syncState,
                                 serverConfig = serverConfig,

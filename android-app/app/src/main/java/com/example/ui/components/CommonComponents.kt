@@ -729,25 +729,25 @@ fun SyncStatusBadge(
             MaterialTheme.colorScheme.tertiaryContainer,
             MaterialTheme.colorScheme.tertiary,
             Icons.Default.CloudSync,
-            "Syncing"
+            "SYN"
         )
         !serverConfig.isConfigured -> Quad(
             MaterialTheme.colorScheme.surfaceVariant,
             MaterialTheme.colorScheme.onSurfaceVariant,
             Icons.Default.CloudOff,
-            "Offline"
+            "OFF"
         )
         pendingCount > 0 -> Quad(
             semantic.warningBg,
             semantic.warningFg,
             Icons.Default.CloudSync,
-            "Sync ($pendingCount)"
+            "SYN $pendingCount"
         )
         else -> Quad(
             semantic.positiveBg,
             semantic.positiveFg,
             Icons.Default.CloudDone,
-            if (syncState.wsConnected) "Live" else "Synced"
+            "SYN"
         )
     }
 
@@ -756,11 +756,12 @@ fun SyncStatusBadge(
             .minimumInteractiveComponentSize()
             .testTag("sync_status_pill")
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
-        color = bgColor
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, fgColor.copy(alpha = 0.25f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
