@@ -30,11 +30,11 @@
     <div class="period-bar">
         <a href="{{ route('admin.vendors', ['tab' => 'vendors', 'business_id' => $selectedBizId ?: null]) }}"
            class="period-pill {{ $tab === 'vendors' ? 'active' : '' }}">
-            🏭 Vendor Accounts ({{ $vendors->count() }})
+            Vendor Accounts ({{ $vendors->count() }})
         </a>
         <a href="{{ route('admin.vendors', ['tab' => 'returns', 'business_id' => $selectedBizId ?: null]) }}"
            class="period-pill {{ $tab === 'returns' ? 'active' : '' }}">
-            ↩️ Stock Returns &amp; Approvals
+            Stock Returns &amp; Approvals
             @if($pendingReturnCount > 0)
                 <span class="badge badge-amber" style="margin-left:6px; padding:1px 7px; font-size:11px;">
                     {{ $pendingReturnCount }} Pending
@@ -44,7 +44,7 @@
     </div>
 
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button type="button" class="btn" onclick="openReturnModal()">↩️ Return Stock to Supplier</button>
+        <button type="button" class="btn" onclick="openReturnModal()">Return Stock to Supplier</button>
         <button type="button" class="btn btn-primary" onclick="openVendorModal()">+ Create Vendor Account</button>
     </div>
 </div>
@@ -88,7 +88,7 @@
                                 </div>
                                 @if(!empty($v->opening_proof_path))
                                     <a href="{{ $v->opening_proof_path }}" target="_blank" style="font-size:11px; color:var(--primary); text-decoration:underline;">
-                                        📎 Opening Proof
+                                        Opening Proof
                                     </a>
                                 @endif
                             </td>
@@ -205,10 +205,10 @@
                                 @endif
                                 <div style="display:flex; gap:8px; margin-top:3px;">
                                     @if(!empty($sr->proof_path))
-                                        <a href="{{ $sr->proof_path }}" target="_blank" style="font-size:11px; color:var(--primary); text-decoration:underline;">📎 Dispatch Proof</a>
+                                        <a href="{{ $sr->proof_path }}" target="_blank" style="font-size:11px; color:var(--primary); text-decoration:underline;">Dispatch Proof</a>
                                     @endif
                                     @if(!empty($sr->settlement_proof_path))
-                                        <a href="{{ $sr->settlement_proof_path }}" target="_blank" style="font-size:11px; color:var(--success); text-decoration:underline;">📎 Settlement Proof</a>
+                                        <a href="{{ $sr->settlement_proof_path }}" target="_blank" style="font-size:11px; color:var(--success); text-decoration:underline;">Settlement Proof</a>
                                     @endif
                                 </div>
                             </td>
@@ -446,7 +446,7 @@
                     <label>Cargo / Freight Charges (Rs.)</label>
                     <input class="input" type="number" step="0.01" min="0" name="cargo_charges" id="ret_cargo" value="0" oninput="updateReturnPreview()">
                 </div>
-                <div class="field form-full" style="background:var(--surface-2, rgba(148,163,184,0.1)); padding:10px 12px; border-radius:8px; font-size:13px;">
+                <div class="field form-full" style="background:var(--surface-soft); border:1px solid var(--border); padding:10px 12px; border-radius:11px; font-size:13px;">
                     <div>Gross Return: <strong id="prev_gross">Rs. 0.00</strong></div>
                     <div>Deduction Cut: <strong id="prev_deduct" style="color:var(--danger);">-Rs. 0.00</strong> · Cargo: <strong id="prev_cargo" style="color:var(--danger);">-Rs. 0.00</strong></div>
                     <div style="margin-top:4px; font-size:15px;">Expected Net Refund (Pending Approval): <strong id="prev_net" style="color:var(--primary);">Rs. 0.00</strong></div>
@@ -481,7 +481,7 @@
         </div>
         <form id="approveForm" method="POST" action="" enctype="multipart/form-data">
             @csrf
-            <div id="approveSummary" style="margin-bottom:14px; padding:10px 12px; border-radius:8px; background:var(--surface-2, rgba(148,163,184,0.1)); font-size:13px;"></div>
+            <div id="approveSummary" style="margin-bottom:14px; padding:10px 12px; border-radius:11px; background:var(--surface-soft); border:1px solid var(--border); font-size:13px;"></div>
             <div class="form-grid">
                 <div class="field form-full">
                     <label>How Did the Company Settle This Refund? *</label>

@@ -14,7 +14,7 @@
         <button type="submit" class="btn">Filter</button>
     </form>
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <a href="{{ route('admin.products.export') }}" class="btn">⬇ Export CSV</a>
+        <a href="{{ route('admin.products.export') }}" class="btn">Export CSV</a>
         <button type="button" class="btn btn-primary" onclick="openProductModal()">+ Add Product</button>
     </div>
 </div>
