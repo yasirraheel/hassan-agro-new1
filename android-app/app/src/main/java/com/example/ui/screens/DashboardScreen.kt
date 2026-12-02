@@ -159,7 +159,7 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .widthIn(max = 760.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Persistent Time Period Filter Tags (always clearly highlighted)
             item {
@@ -174,10 +174,10 @@ fun DashboardScreen(
                         val isSelected = selectedPeriod == period
                         Surface(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .clickable { onPeriodChange(period) }
                                 .testTag("dashboard_period_${period.name.lowercase()}"),
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = if (isSelected) {
                                 MaterialTheme.colorScheme.primary
                             } else {
@@ -255,7 +255,7 @@ fun DashboardScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = if (pnl.isLoss) Color(0xFFDC2626).copy(alpha = 0.45f)
+                                    color = if (pnl.isLoss) MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
                                     else Color.White.copy(alpha = 0.18f)
                                 ) {
                                     Row(

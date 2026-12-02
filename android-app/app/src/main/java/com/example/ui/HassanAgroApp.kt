@@ -143,6 +143,7 @@ fun HassanAgroApp(viewModel: AppViewModel = viewModel()) {
     val authUiState by viewModel.authUiState.collectAsStateWithLifecycle()
     val activeBusiness by viewModel.activeBusiness.collectAsStateWithLifecycle()
     val appearanceMode by viewModel.appearanceMode.collectAsStateWithLifecycle()
+    val brandColorOverrides by viewModel.brandColorOverrides.collectAsStateWithLifecycle()
 
     var splashMinDone by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -159,7 +160,7 @@ fun HassanAgroApp(viewModel: AppViewModel = viewModel()) {
         else -> AppRootStage.LOGIN
     }
 
-    HassanAgroTheme(themeKey = appliedThemeKey, appearanceMode = appearanceMode) {
+    HassanAgroTheme(themeKey = appliedThemeKey, appearanceMode = appearanceMode, brandOverrides = brandColorOverrides) {
         AnimatedContent(
             targetState = rootStage,
             transitionSpec = {
@@ -424,7 +425,8 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                     if (currentRoute != NavRoutes.SETTINGS) {
                         TopAppBar(
                             colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.background
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                scrolledContainerColor = MaterialTheme.colorScheme.surface
                             ),
                             navigationIcon = {
                                 IconButton(
@@ -729,6 +731,9 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                 ),
                                 autoIncludeTax = autoIncludeTax,
                                 appearanceMode = appearanceMode,
+                                brandColorOverrides = brandColorOverrides,
+                                onBrandColorChange = viewModel::setBrandColorOverride,
+                                onResetBrandColors = viewModel::clearBrandColorOverrides,
                                 serverConfig = serverConfig,
                                 syncState = syncState,
                                 teamState = teamState,

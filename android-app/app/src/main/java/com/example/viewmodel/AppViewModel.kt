@@ -191,6 +191,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val appearanceMode: StateFlow<ThemeAppearanceMode> = repository.appearanceModeFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeAppearanceMode.SYSTEM)
 
+    val brandColorOverrides: StateFlow<Map<String, String>> = repository.brandColorOverridesFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
     private val _dashboardPeriod = MutableStateFlow(DashboardPeriod.THIS_MONTH)
     val dashboardPeriod: StateFlow<DashboardPeriod> = _dashboardPeriod.asStateFlow()
 
@@ -217,6 +220,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setAppearanceMode(mode: ThemeAppearanceMode) {
         viewModelScope.launch {
             repository.setAppearanceMode(mode)
+        }
+    }
+
+    fun setBrandColorOverride(slot: String, hex: String?) {
+        viewModelScope.launch {
+            repository.setBrandColorOverride(slot, hex)
+        }
+    }
+
+    fun clearBrandColorOverrides() {
+        viewModelScope.launch {
+            repository.clearBrandColorOverrides()
         }
     }
 

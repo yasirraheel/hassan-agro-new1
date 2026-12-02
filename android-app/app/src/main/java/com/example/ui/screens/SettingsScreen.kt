@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -107,7 +108,11 @@ import com.example.ui.components.EditableTagListEditor
 import com.example.ui.components.FormScreenDialog
 import com.example.ui.components.ThemeColorSwatchPicker
 import com.example.ui.theme.AppThemeOption
+import com.example.ui.theme.BrandColorSlots
 import com.example.ui.theme.LocalSemanticColors
+import com.example.ui.theme.parseHexColor
+import com.example.ui.theme.readableOnColor
+import com.example.ui.theme.toHexString
 import com.example.ui.theme.MonoCodeSmall
 import com.example.util.Formatters
 import com.example.viewmodel.SyncUiState
@@ -149,6 +154,9 @@ fun SettingsScreen(
     canManageTeam: Boolean,
     canManageSettings: Boolean,
     onAppearanceModeChange: (ThemeAppearanceMode) -> Unit,
+    brandColorOverrides: Map<String, String> = emptyMap(),
+    onBrandColorChange: (String, String?) -> Unit = { _, _ -> },
+    onResetBrandColors: () -> Unit = {},
     onSwitchBusiness: (String) -> Unit,
     onSaveBusiness: (BusinessEntity, Boolean) -> Unit,
     onUpdateTaxSettings: (Double, Boolean, List<TaxPreset>) -> Unit,
@@ -405,6 +413,116 @@ fun SettingsScreen(
                                             modifier = Modifier.testTag("settings_appearance_${mode.name.lowercase()}")
                                         ) {
                                             Text(mode.label, maxLines = 1, softWrap = false)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Brand Colors Card: runtime overrides for the theme's
+                    // main color slots, Mizan style. Nothing is hardcoded:
+                    // a pick here rebuilds the whole theme, and Reset
+                    // returns to the active theme preset's own colors.
+                    item {
+                        val effectiveTheme = AppThemeOption.fromKey(activeBusiness.themeKey)
+                            .withBrandOverrides(brandColorOverrides)
+                        Surface(
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Palette,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Brand Colors", style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            text = "Tap a color to re-skin the whole app at once. Tap the selected color again to undo it.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (brandColorOverrides.isNotEmpty()) {
+                                        TextButton(
+                                            onClick = onResetBrandColors,
+                                            modifier = Modifier.testTag("settings_brand_reset")
+                                        ) {
+                                            Text("Reset", maxLines = 1, softWrap = false)
+                                        }
+                                    }
+                                }
+                                BrandColorSlots.forEach { slot ->
+                                    val currentColor = effectiveTheme.brandSlotColor(slot.key, semantic.isDark)
+                                    val currentHex = currentColor.toHexString()
+                                    val hasOverride = brandColorOverrides.containsKey(slot.key)
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = slot.label,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = "#$currentHex${if (hasOverride) " • Custom" else ""}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            slot.swatches.forEach { hex ->
+                                                val swatchColor = parseHexColor(hex) ?: return@forEach
+                                                val isCurrent = hex.equals(currentHex, ignoreCase = true)
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(32.dp)
+                                                        .clip(CircleShape)
+                                                        .background(swatchColor)
+                                                        .border(
+                                                            width = if (isCurrent) 2.5.dp else 1.dp,
+                                                            color = if (isCurrent) MaterialTheme.colorScheme.onSurface
+                                                            else MaterialTheme.colorScheme.outlineVariant,
+                                                            shape = CircleShape
+                                                        )
+                                                        .clickable {
+                                                            if (isCurrent && hasOverride) {
+                                                                onBrandColorChange(slot.key, null)
+                                                            } else if (!isCurrent) {
+                                                                onBrandColorChange(slot.key, hex)
+                                                            }
+                                                        }
+                                                        .testTag("settings_brand_${slot.key}_$hex"),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (isCurrent) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.CheckCircle,
+                                                            contentDescription = "Current ${slot.label} color",
+                                                            tint = swatchColor.readableOnColor(),
+                                                            modifier = Modifier.size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }

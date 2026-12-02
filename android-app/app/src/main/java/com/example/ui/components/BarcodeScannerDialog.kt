@@ -71,6 +71,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.ui.theme.ScannerBackdrop
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
@@ -204,7 +205,7 @@ fun BarcodeScannerDialog(
                         .fillMaxWidth()
                         .height(220.dp)
                         .clip(MaterialTheme.shapes.large)
-                        .background(Color(0xFF0D141F)),
+                        .background(ScannerBackdrop),
                     contentAlignment = Alignment.Center
                 ) {
                     if (hasCameraPermission) {

@@ -673,7 +673,7 @@ fun BusinessSwitcherPill(
             .minimumInteractiveComponentSize()
             .testTag("business_switcher_button")
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f))
     ) {
@@ -753,7 +753,7 @@ fun SyncStatusBadge(
             .minimumInteractiveComponentSize()
             .testTag("sync_status_pill")
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(10.dp),
         color = bgColor
     ) {
         Row(

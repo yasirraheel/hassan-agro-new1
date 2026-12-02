@@ -81,12 +81,21 @@ class HassanAgroRepository(
     val businessesFlow: Flow<List<BusinessEntity>> = businessDao.observeBusinesses()
     val activeBusinessIdFlow: Flow<String> = prefs.activeBusinessIdFlow
     val appearanceModeFlow: Flow<ThemeAppearanceMode> = prefs.appearanceModeFlow
+    val brandColorOverridesFlow: Flow<Map<String, String>> = prefs.brandColorOverridesFlow
     val autoIncludeTaxMapFlow: Flow<Map<String, Boolean>> = prefs.autoIncludeTaxMapFlow
     val serverConfigFlow: Flow<ServerSyncConfig> = prefs.serverConfigFlow
     val authSessionFlow: Flow<AuthSession> = prefs.authSessionFlow
 
     suspend fun setAppearanceMode(mode: ThemeAppearanceMode) {
         prefs.setAppearanceMode(mode)
+    }
+
+    suspend fun setBrandColorOverride(slot: String, hex: String?) {
+        prefs.setBrandColorOverride(slot, hex)
+    }
+
+    suspend fun clearBrandColorOverrides() {
+        prefs.clearBrandColorOverrides()
     }
 
     suspend fun setAutoIncludeTaxForBusiness(businessId: String, enabled: Boolean) {

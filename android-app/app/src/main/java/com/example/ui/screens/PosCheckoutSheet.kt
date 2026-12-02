@@ -97,6 +97,10 @@ import com.example.ui.components.FormScreenDialog
 import com.example.ui.components.PerformedByPill
 import com.example.ui.components.ProofImagePickerCard
 import com.example.ui.theme.ExpiredCrimson
+import com.example.ui.theme.ReceiptBorder
+import com.example.ui.theme.ReceiptInk
+import com.example.ui.theme.ReceiptMutedInk
+import com.example.ui.theme.ReceiptPaperBg
 import com.example.ui.theme.LocalSemanticColors
 import com.example.ui.theme.MonoCodeSmall
 import com.example.ui.theme.MonoFigureLarge
@@ -1437,10 +1441,10 @@ private fun ThermalReceiptPreviewCard(
 ) {
     val inv = invoiceWithItems.invoice
     val currency = business.resolvedCurrency()
-    val paperBg = Color(0xFFFFFDF8)
-    val inkColor = Color(0xFF1A1C1E)
-    val mutedInk = Color(0xFF55595E)
-    val borderColor = Color(0xFFD5D7DB)
+    val paperBg = ReceiptPaperBg
+    val inkColor = ReceiptInk
+    val mutedInk = ReceiptMutedInk
+    val borderColor = ReceiptBorder
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Column(

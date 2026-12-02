@@ -73,11 +73,21 @@ class PreferencesStore(private val context: Context) {
         val AUTH_PERMISSIONS_JSON = stringPreferencesKey("auth_permissions_json")
         val AUTH_BUSINESS_IDS_JSON = stringPreferencesKey("auth_business_ids_json")
         val APPEARANCE_MODE = stringPreferencesKey("appearance_mode")
+        val BRAND_COLOR_OVERRIDES_JSON = stringPreferencesKey("brand_color_overrides_json")
         val AUTO_INCLUDE_TAX_MAP_JSON = stringPreferencesKey("auto_include_tax_map_json")
     }
 
     val appearanceModeFlow: Flow<ThemeAppearanceMode> = context.dataStore.data.map { prefs ->
         ThemeAppearanceMode.fromKey(prefs[Keys.APPEARANCE_MODE])
+    }
+
+    /**
+     * User-chosen brand color overrides (slot key -> "RRGGBB" hex), set from
+     * Settings > Brand Colors. Empty map means the theme defaults apply.
+     * This is a pure UI preference, same store as the appearance mode.
+     */
+    val brandColorOverridesFlow: Flow<Map<String, String>> = context.dataStore.data.map { prefs ->
+        parseStringMap(prefs[Keys.BRAND_COLOR_OVERRIDES_JSON])
     }
 
     val autoIncludeTaxMapFlow: Flow<Map<String, Boolean>> = context.dataStore.data.map { prefs ->
@@ -130,6 +140,23 @@ class PreferencesStore(private val context: Context) {
         context.dataStore.edit { it[Keys.APPEARANCE_MODE] = mode.key }
     }
 
+    suspend fun setBrandColorOverride(slot: String, hex: String?) {
+        context.dataStore.edit { prefs ->
+            val current = parseStringMap(prefs[Keys.BRAND_COLOR_OVERRIDES_JSON]).toMutableMap()
+            val cleaned = hex?.trim()?.removePrefix("#")?.uppercase().orEmpty()
+            if (cleaned.isBlank()) {
+                current.remove(slot)
+            } else {
+                current[slot] = cleaned
+            }
+            prefs[Keys.BRAND_COLOR_OVERRIDES_JSON] = encodeStringMap(current)
+        }
+    }
+
+    suspend fun clearBrandColorOverrides() {
+        context.dataStore.edit { it.remove(Keys.BRAND_COLOR_OVERRIDES_JSON) }
+    }
+
     suspend fun setAutoSyncEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTO_SYNC] = enabled }
     }
@@ -159,6 +186,29 @@ class PreferencesStore(private val context: Context) {
     }
 
     private fun encodeBooleanMap(map: Map<String, Boolean>): String {
+        val obj = org.json.JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        return obj.toString()
+    }
+
+    private fun parseStringMap(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return try {
+            val obj = org.json.JSONObject(raw)
+            val result = mutableMapOf<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val value = obj.optString(key, "").trim()
+                if (value.isNotBlank()) result[key] = value
+            }
+            result
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun encodeStringMap(map: Map<String, String>): String {
         val obj = org.json.JSONObject()
         map.forEach { (k, v) -> obj.put(k, v) }
         return obj.toString()
