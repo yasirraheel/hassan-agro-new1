@@ -109,6 +109,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ripple
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 
 object NavRoutes {
     const val DASHBOARD = "dashboard"
@@ -439,6 +441,7 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(MaterialTheme.colorScheme.background)
+                            .statusBarsPadding()
                     ) {
                         Row(
                             modifier = Modifier
@@ -552,6 +555,7 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .navigationBarsPadding()
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Column(

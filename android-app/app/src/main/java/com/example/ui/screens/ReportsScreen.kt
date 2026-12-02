@@ -91,6 +91,9 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import androidx.compose.material.icons.filled.PeopleAlt
+import androidx.compose.material.icons.filled.ReceiptLong
+import com.example.ui.components.MizanEmptyState
 
 private data class MonthlyChartBucket(
     val yearMonth: String,
@@ -290,6 +293,7 @@ fun ReportsScreen(
             // Month + Multi-Business Scope Header
             item {
                 Surface(
+                    modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, outlineColor)
@@ -467,7 +471,7 @@ fun ReportsScreen(
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, outlineColor),
-                    modifier = Modifier.testTag("reports_monthly_income_expense_chart")
+                    modifier = Modifier.fillMaxWidth().testTag("reports_monthly_income_expense_chart")
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -591,7 +595,7 @@ fun ReportsScreen(
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, outlineColor),
-                    modifier = Modifier.testTag("reports_growth_trend_chart")
+                    modifier = Modifier.fillMaxWidth().testTag("reports_growth_trend_chart")
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -663,6 +667,7 @@ fun ReportsScreen(
             // Native Canvas Weekly Sales vs Expenses Bar Chart
             item {
                 Surface(
+                    modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, outlineColor)
@@ -673,7 +678,13 @@ fun ReportsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Weekly Sales vs Expenses", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Weekly Sales vs Expenses",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 LegendDot(primaryColor, "Sales")
                                 LegendDot(semantic.negativeFg, "Expenses")
@@ -696,6 +707,7 @@ fun ReportsScreen(
             // Expense Breakdown
             item {
                 Surface(
+                    modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, outlineColor)
@@ -706,10 +718,10 @@ fun ReportsScreen(
                     ) {
                         Text("Expense Breakdown", style = MaterialTheme.typography.titleMedium)
                         if (categoryBreakdown.isEmpty()) {
-                            Text(
-                                text = "No expenses logged for this period.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            MizanEmptyState(
+                                icon = Icons.Default.ReceiptLong,
+                                title = "No expenses yet",
+                                subtitle = "No expenses logged for this period."
                             )
                         } else {
                             val total = max(totalExpenses, 1.0)
@@ -758,7 +770,7 @@ fun ReportsScreen(
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, outlineColor),
-                    modifier = Modifier.testTag("reports_admin_activity_card")
+                    modifier = Modifier.fillMaxWidth().testTag("reports_admin_activity_card")
                 ) {
                     Column(
                         modifier = Modifier.padding(16.dp),
@@ -766,10 +778,10 @@ fun ReportsScreen(
                     ) {
                         Text("Transactions by Admin / Staff", style = MaterialTheme.typography.titleMedium)
                         if (adminSummaries.isEmpty()) {
-                            Text(
-                                text = "No transactions recorded for this month.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            MizanEmptyState(
+                                icon = Icons.Default.PeopleAlt,
+                                title = "No transactions yet",
+                                subtitle = "No transactions recorded for this month."
                             )
                         } else {
                             adminSummaries.forEach { summary ->
@@ -837,6 +849,7 @@ fun ReportsScreen(
             // Export Center (RBAC Gated)
             item {
                 Surface(
+                    modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, outlineColor)
@@ -1183,41 +1196,40 @@ private fun KpiCard(
     accent: Color,
     modifier: Modifier = Modifier
 ) {
-    // Mizan KPI card: accent bar across the top, uppercase muted label,
-    // bold ink value.
-    Surface(shadowElevation = 1.5.dp, 
+    // Mizan KPI card, same to same: the accent ribbon sits INSIDE the
+    // card padding as a rounded bar, never flush with the card edge.
+    Surface(shadowElevation = 1.5.dp,
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column {
+        Column(modifier = Modifier.padding(14.dp)) {
             Box(
-                modifier = Modifier
+                Modifier
                     .fillMaxWidth()
                     .height(4.dp)
+                    .clip(RoundedCornerShape(4.dp))
                     .background(accent)
             )
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text(
-                    text = label.uppercase(),
-                    fontSize = 10.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = value,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = label.uppercase(),
+                fontSize = 10.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = value,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1231,7 +1243,7 @@ private fun LegendDot(color: Color, label: String) {
             color = color
         ) {}
         Spacer(Modifier.width(4.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall)
+        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
     }
 }
 

@@ -323,20 +323,36 @@ fun DashboardScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Spacer(Modifier.height(14.dp))
+                            Spacer(Modifier.height(12.dp))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Spacer(Modifier.height(10.dp))
+                            // Flat partitions, Mizan style: no tiles inside
+                            // the card, just hairlines between the figures.
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 HeroSubMetric(
                                     label = "Total Sales",
                                     value = Formatters.formatShortPkr(pnl.totalSales, currency),
                                     modifier = Modifier.weight(1f)
                                 )
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(32.dp)
+                                        .background(MaterialTheme.colorScheme.outlineVariant)
+                                )
                                 HeroSubMetric(
                                     label = "Cost",
                                     value = Formatters.formatShortPkr(pnl.costOfGoodsSold, currency),
                                     modifier = Modifier.weight(1f)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(32.dp)
+                                        .background(MaterialTheme.colorScheme.outlineVariant)
                                 )
                                 HeroSubMetric(
                                     label = "Gross Profit",
@@ -348,81 +364,82 @@ fun DashboardScreen(
                 }
             }
 
-            // Full Accounting Breakdown Card (Operating Expenses vs Stock Purchases vs Inventory Capital)
+            // Full Accounting Breakdown (Operating Expenses vs Stock
+            // Purchases vs Inventory Capital). Flat Mizan layout: a plain
+            // section header, then the KPI cards at top level. No card
+            // inside a card.
             item {
-                Surface(shadowElevation = 1.5.dp, 
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("dashboard_pnl_breakdown_card")
+                        .testTag("dashboard_pnl_breakdown_card"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Profit, Loss & Stock Capital",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = selectedPeriod.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            PnlDetailCell(
-                                label = "Operating Exp.",
-                                value = Formatters.formatCompactPkr(pnl.operatingExpenses, currency),
-                                subtext = "Deducted from profit",
-                                accent = semantic.negativeFg,
-                                bg = semantic.negativeBg,
-                                modifier = Modifier.weight(1f)
-                            )
-                            PnlDetailCell(
-                                label = "Stock Bought",
-                                value = Formatters.formatStockCompactPkr(pnl.stockPurchaseSpend, currency),
-                                subtext = "Inventory spend",
-                                accent = MaterialTheme.colorScheme.tertiary,
-                                bg = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            PnlDetailCell(
-                                label = "Stock Asset Value",
-                                value = Formatters.formatStockCompactPkr(pnl.inventoryCostValuation, currency),
-                                subtext = "At purchase cost",
-                                accent = MaterialTheme.colorScheme.primary,
-                                bg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                                modifier = Modifier.weight(1f)
-                            )
-                            PnlDetailCell(
-                                label = "Pending Credit",
-                                value = Formatters.formatCompactPkr(totalPendingCredit, currency),
-                                subtext = "Customer Udhaar",
-                                accent = semantic.warningFg,
-                                bg = semantic.warningBg,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+                        Text(
+                            text = "Profit, Loss & Stock Capital",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = selectedPeriod.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        PnlDetailCell(
+                            label = "Operating Exp.",
+                            value = Formatters.formatCompactPkr(pnl.operatingExpenses, currency),
+                            subtext = "Deducted from profit",
+                            accent = semantic.negativeFg,
+                            bg = semantic.negativeBg,
+                            modifier = Modifier.weight(1f)
+                        )
+                        PnlDetailCell(
+                            label = "Stock Bought",
+                            value = Formatters.formatStockCompactPkr(pnl.stockPurchaseSpend, currency),
+                            subtext = "Inventory spend",
+                            accent = MaterialTheme.colorScheme.tertiary,
+                            bg = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        PnlDetailCell(
+                            label = "Stock Asset Value",
+                            value = Formatters.formatStockCompactPkr(pnl.inventoryCostValuation, currency),
+                            subtext = "At purchase cost",
+                            accent = MaterialTheme.colorScheme.primary,
+                            bg = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            modifier = Modifier.weight(1f)
+                        )
+                        PnlDetailCell(
+                            label = "Pending Credit",
+                            value = Formatters.formatCompactPkr(totalPendingCredit, currency),
+                            subtext = "Customer Udhaar",
+                            accent = semantic.warningFg,
+                            bg = semantic.warningBg,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -441,44 +458,43 @@ fun DashboardScreen(
                 .sumOf { kotlin.math.abs(it) }
 
             item {
-                Surface(shadowElevation = 1.5.dp, 
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (pendingReturns.isNotEmpty()) semantic.warningFg.copy(alpha = 0.45f)
-                        else MaterialTheme.colorScheme.outlineVariant
-                    ),
+                // Flat Mizan layout: plain section header, then the two
+                // cards at top level. No card inside a card.
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(onClick = onOpenVendors)
-                        .testTag("dashboard_vendor_returns_card")
+                        .testTag("dashboard_vendor_returns_card"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Vendors & Stock Returns",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Manage Vendors >",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        Text(
+                            text = "Vendors & Stock Returns",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Manage Vendors >",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.clickable(onClick = onOpenVendors)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -512,7 +528,6 @@ fun DashboardScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
-                        }
                     }
                 }
             }
@@ -1051,38 +1066,40 @@ private fun PnlDetailCell(
     bg: Color,
     modifier: Modifier = Modifier
 ) {
-    // Mizan KPI cell: plain surface card, accent bar across the top,
-    // uppercase muted label, bold value. (The bg tint parameter is kept
-    // for the existing call sites but the card itself stays neutral.)
-    Surface(shadowElevation = 1.5.dp, 
+    // Mizan KPI cell, same to same: the accent ribbon sits INSIDE the
+    // card padding as a rounded bar, never flush with the card edge.
+    // (The bg tint parameter is kept for the existing call sites but
+    // the card itself stays neutral.)
+    Surface(shadowElevation = 1.5.dp,
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column {
+        Column(modifier = Modifier.padding(14.dp)) {
             Box(
-                modifier = Modifier
+                Modifier
                     .fillMaxWidth()
                     .height(4.dp)
+                    .clip(RoundedCornerShape(4.dp))
                     .background(accent)
             )
-            Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp)) {
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = label.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(2.dp))
             Text(
                 text = value,
-                style = MonoFigureMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
@@ -1092,7 +1109,6 @@ private fun PnlDetailCell(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            }
         }
     }
 }
@@ -1103,28 +1119,25 @@ private fun HeroSubMetric(
     value: String,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 7.dp, vertical = 7.dp)) {
-            Text(
-                text = label.uppercase(),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = value,
-                style = MonoCodeSmall.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
+    // Flat partition cell: plain text on the card, no tile of its own.
+    Column(modifier = modifier.padding(horizontal = 8.dp)) {
+        Text(
+            text = label.uppercase(),
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -1182,22 +1195,23 @@ private fun AlertSummaryCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(shadowElevation = 1.5.dp, 
+    Surface(shadowElevation = 1.5.dp,
         modifier = modifier
             .testTag(testTag)
             .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column {
+        Column(modifier = Modifier.padding(14.dp)) {
             Box(
-                modifier = Modifier
+                Modifier
                     .fillMaxWidth()
                     .height(4.dp)
+                    .clip(RoundedCornerShape(4.dp))
                     .background(if (count > 0) fg else MaterialTheme.colorScheme.outlineVariant)
             )
-            Column(modifier = Modifier.padding(12.dp)) {
+            Spacer(Modifier.height(8.dp))
             Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(20.dp))
             Spacer(Modifier.height(6.dp))
             Text(
@@ -1211,7 +1225,6 @@ private fun AlertSummaryCard(
                 color = if (count > 0) fg else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
-            }
         }
     }
 }
