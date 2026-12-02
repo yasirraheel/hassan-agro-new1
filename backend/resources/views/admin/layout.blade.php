@@ -26,122 +26,136 @@
     </script>
     <style>
         :root {
-            --bg: #f3f6fa;
-            --surface: #ffffff;
-            --surface-elevated: #ffffff;
-            --surface-soft: #eef2f7;
-            --th-bg: #f8fafc;
-            --row-border: #e8eef5;
-            --row-hover: #f8fbff;
-            --input-bg: #ffffff;
-            --primary: {{ $themePrimary }};
-            --primary-mid: {{ $themeAccent }};
-            --primary-soft: {{ $themeSoft }};
+            --bg: #f2fdf4;
+            --surface: #fdfffd;
+            --surface-elevated: #fdfffd;
+            --surface-soft: #eafbf0;
+            --th-bg: #fdfffd;
+            --row-border: #f7d774;
+            --row-hover: #f2fdf4;
+            --input-bg: #fdfffd;
+            --input-border: #04e762;
+            --primary: #00a1e4;
+            --primary-mid: #007bb0;
+            --primary-soft: #d9f1fd;
             --primary-on: #ffffff;
-            --border: #d8e0ea;
-            --text: #0f172a;
-            --muted: #556070;
-            --success: #15803d;
-            --success-bg: #dcfce7;
-            --success-border: #bbf7d0;
-            --danger: #b91c1c;
-            --danger-bg: #fee2e2;
-            --danger-border: #fecaca;
-            --danger-solid: #dc2626;
-            --warn: #b45309;
-            --warn-bg: #fef3c7;
-            --info: #1d4ed8;
-            --info-bg: #dbeafe;
-            --gray-bg: #e5e7eb;
-            --gray-text: #374151;
-            --bar-track: #e6ecf3;
-            --backdrop: rgba(15, 23, 42, 0.58);
-            --radius: 14px;
-            --shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
-            --modal-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+            --border: #f7d774;
+            --text: #053523;
+            --ink2: #07492e;
+            --muted: #5f7a68;
+            --success: #038c3f;
+            --success-bg: #dff7e8;
+            --success-border: rgba(4, 231, 98, 0.45);
+            --danger: #b4005f;
+            --danger-bg: #fbdcec;
+            --danger-border: rgba(220, 0, 115, 0.4);
+            --danger-solid: #dc0073;
+            --warn: #8a6100;
+            --warn-bg: #fdefc3;
+            --warn-border: rgba(245, 183, 0, 0.55);
+            --info: #007bb0;
+            --info-bg: #d9f1fd;
+            --gray-bg: #eafbf0;
+            --gray-text: #47624f;
+            --bar-track: #eafbf0;
+            --backdrop: rgba(2, 24, 14, 0.55);
+            --radius: 16px;
+            --shadow: 0 1.5px 6px rgba(5, 53, 35, 0.06);
+            --modal-shadow: 0 24px 60px rgba(2, 24, 14, 0.28);
             color-scheme: light;
         }
         [data-theme="dark"] {
-            --bg: #0b1120;
-            --surface: #111827;
-            --surface-elevated: #172033;
-            --surface-soft: #1e293b;
-            --th-bg: #151e2e;
-            --row-border: #1f2b3e;
-            --row-hover: #192438;
-            --input-bg: #0e1626;
-            --primary: {{ $themeDarkPrimary }};
-            --primary-mid: {{ $themeDarkAccent }};
-            --primary-soft: {{ $themeDarkSoft }};
-            --primary-on: #0b1120;
-            --border: #2b384e;
-            --text: #f1f5f9;
-            --muted: #94a3b8;
-            --success: #4ade80;
-            --success-bg: rgba(34, 197, 94, 0.16);
-            --success-border: rgba(74, 222, 128, 0.35);
-            --danger: #f87171;
-            --danger-bg: rgba(239, 68, 68, 0.16);
-            --danger-border: rgba(248, 113, 113, 0.35);
-            --danger-solid: #ef4444;
-            --warn: #fbbf24;
-            --warn-bg: rgba(245, 158, 11, 0.16);
-            --info: #60a5fa;
-            --info-bg: rgba(59, 130, 246, 0.18);
-            --gray-bg: #263244;
-            --gray-text: #cbd5e1;
-            --bar-track: #1f2b3e;
-            --backdrop: rgba(2, 6, 23, 0.78);
-            --shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+            --bg: #02180e;
+            --surface: #053523;
+            --surface-elevated: #07492e;
+            --surface-soft: #07492e;
+            --th-bg: #053523;
+            --row-border: #8a6d1f;
+            --row-hover: #07492e;
+            --input-bg: #02180e;
+            --input-border: #0b6e42;
+            --primary: #33b5ec;
+            --primary-mid: #00a1e4;
+            --primary-soft: rgba(51, 181, 236, 0.16);
+            --primary-on: #02180e;
+            --border: #8a6d1f;
+            --text: #f2fdf4;
+            --ink2: #d8f3e2;
+            --muted: #bfe9cf;
+            --success: #2be37f;
+            --success-bg: rgba(4, 231, 98, 0.15);
+            --success-border: rgba(4, 231, 98, 0.4);
+            --danger: #f06ba8;
+            --danger-bg: rgba(220, 0, 115, 0.18);
+            --danger-border: rgba(240, 107, 168, 0.45);
+            --danger-solid: #dc0073;
+            --warn: #f5b700;
+            --warn-bg: rgba(245, 183, 0, 0.16);
+            --warn-border: rgba(245, 183, 0, 0.4);
+            --info: #33b5ec;
+            --info-bg: rgba(51, 181, 236, 0.16);
+            --gray-bg: #07492e;
+            --gray-text: #bfe9cf;
+            --bar-track: #07492e;
+            --backdrop: rgba(0, 0, 0, 0.7);
+            --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
             --modal-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
             color-scheme: dark;
         }
         * { box-sizing: border-box; }
         body {
             margin: 0;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+            font-family: Tahoma, "Segoe UI", sans-serif;
             background: var(--bg);
             color: var(--text);
             line-height: 1.45;
             transition: background 0.18s ease, color 0.18s ease;
         }
+        h1, h2, h3, h4, .page-title, .card-title, .brand-title, .confirm-title {
+            font-family: "Trebuchet MS", Tahoma, sans-serif;
+        }
         a { color: inherit; text-decoration: none; }
         code {
             background: var(--surface-soft);
-            color: var(--primary);
+            color: var(--primary-mid);
             padding: 2px 6px;
             border-radius: 6px;
             font-size: 12px;
         }
         .shell { display: flex; min-height: 100vh; }
         .sidebar {
-            width: 256px;
-            background: #0c1322;
-            color: #e2e8f0;
-            border-right: 1px solid rgba(255, 255, 255, 0.08);
-            padding: 20px 14px;
+            width: 250px;
+            background: var(--surface);
+            color: var(--text);
+            border-right: 1px solid var(--border);
+            padding: 18px 12px;
             display: flex;
             flex-direction: column;
-            gap: 5px;
+            gap: 4px;
             position: sticky;
             top: 0;
             height: 100vh;
             flex-shrink: 0;
             overflow-y: auto;
         }
+        [data-theme="dark"] .sidebar {
+            background: #053523;
+            border-right-color: rgba(255, 255, 255, 0.08);
+        }
         .brand {
             display: flex;
             align-items: center;
             gap: 10px;
             padding: 6px 10px 16px;
-            border-bottom: 1px solid rgba(255,255,255,0.1);
+            border-bottom: 1px solid var(--border);
             margin-bottom: 8px;
         }
+        [data-theme="dark"] .brand { border-bottom-color: rgba(255, 255, 255, 0.1); }
         .brand-badge {
             width: 38px;
             height: 38px;
-            border-radius: 10px;
-            background: linear-gradient(135deg, {{ $themeAccent }}, {{ $themePrimary }});
+            border-radius: 11px;
+            background: linear-gradient(135deg, #00a1e4, #04e762);
             display: grid;
             place-items: center;
             font-weight: 800;
@@ -149,34 +163,46 @@
             color: #fff;
             flex-shrink: 0;
         }
-        .brand-title { font-weight: 700; font-size: 15px; line-height: 1.2; color: #f8fafc; }
-        .brand-sub { font-size: 11px; color: #94a3b8; }
+        .brand-title { font-weight: 700; font-size: 15px; line-height: 1.2; color: var(--text); }
+        .brand-sub { font-size: 11px; color: var(--muted); }
         .nav-section {
             font-size: 10.5px;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.7px;
-            color: #64748b;
-            padding: 10px 12px 4px;
+            color: var(--muted);
+            padding: 12px 12px 5px;
         }
         .nav-link {
             display: flex;
             align-items: center;
             gap: 10px;
             padding: 9px 12px;
-            border-radius: 10px;
+            border-radius: 12px;
             font-size: 13.5px;
-            font-weight: 500;
-            color: #cbd5e1;
+            font-weight: 600;
+            color: var(--ink2);
             transition: background 0.15s, color 0.15s;
         }
-        .nav-link:hover { background: rgba(255,255,255,0.08); color: #fff; }
-        .nav-link.active { background: {{ $themePrimary }}; color: #fff; font-weight: 600; box-shadow: 0 2px 10px rgba(0,0,0,0.25); }
+        .nav-link svg { width: 18px; height: 18px; flex-shrink: 0; }
+        .nav-link:hover { background: var(--surface-soft); color: var(--text); }
+        [data-theme="dark"] .nav-link:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+        .nav-link.active { background: #04e762; color: #053523; font-weight: 700; }
         .sidebar-footer {
             margin-top: auto;
             padding-top: 12px;
-            border-top: 1px solid rgba(255,255,255,0.1);
+            border-top: 1px solid var(--border);
         }
+        [data-theme="dark"] .sidebar-footer { border-top-color: rgba(255, 255, 255, 0.1); }
+        .foot-name { font-size: 12px; font-weight: 700; color: var(--text); padding: 0 8px; }
+        .foot-sub { font-size: 11px; color: var(--muted); padding: 0 8px 8px; overflow: hidden; text-overflow: ellipsis; }
+        .signout-btn {
+            width: 100%;
+            background: var(--surface-soft);
+            color: var(--text);
+            border: 1px solid var(--border);
+        }
+        .signout-btn:hover { background: var(--surface-soft); filter: brightness(0.97); }
         .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
         .topbar {
             background: var(--surface);
@@ -201,12 +227,30 @@
             background: var(--surface);
             border: 1px solid var(--border);
             border-radius: var(--radius);
-            padding: 18px;
+            padding: 20px;
             box-shadow: var(--shadow);
         }
-        .kpi-label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.45px; }
-        .kpi-val { font-size: 23px; font-weight: 800; margin-top: 6px; font-variant-numeric: tabular-nums; color: var(--text); }
-        .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+        /* Mizan KPI accent bar: sits inside the card padding, above the label */
+        .card:has(> .kpi-label)::before {
+            content: "";
+            display: block;
+            height: 4px;
+            border-radius: 4px;
+            background: #00a1e4;
+            margin-bottom: 10px;
+        }
+        .grid-4 > .card:nth-child(4n+2):has(> .kpi-label)::before,
+        .grid-3 > .card:nth-child(4n+2):has(> .kpi-label)::before,
+        .grid-2 > .card:nth-child(4n+2):has(> .kpi-label)::before { background: #04e762; }
+        .grid-4 > .card:nth-child(4n+3):has(> .kpi-label)::before,
+        .grid-3 > .card:nth-child(4n+3):has(> .kpi-label)::before,
+        .grid-2 > .card:nth-child(4n+3):has(> .kpi-label)::before { background: #f5b700; }
+        .grid-4 > .card:nth-child(4n):has(> .kpi-label)::before,
+        .grid-3 > .card:nth-child(4n):has(> .kpi-label)::before,
+        .grid-2 > .card:nth-child(4n):has(> .kpi-label)::before { background: #dc0073; }
+        .kpi-label { font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
+        .kpi-val { font-size: 22px; font-weight: 800; margin-top: 4px; font-variant-numeric: tabular-nums; color: var(--text); }
+        .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.5; }
         .card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
         .card-title { font-size: 15px; font-weight: 700; margin: 0; color: var(--text); }
 
@@ -234,8 +278,8 @@
         .theme-btn:hover { color: var(--text); }
         .theme-btn.active {
             background: var(--surface);
-            color: var(--primary);
-            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+            color: var(--primary-mid);
+            box-shadow: 0 1px 3px rgba(5, 53, 35, 0.18);
         }
 
         /* Period Filter Pills */
@@ -261,9 +305,8 @@
         }
         .period-pill:hover { background: var(--surface-soft); color: var(--text); }
         .period-pill.active {
-            background: {{ $themePrimary }};
-            color: #ffffff;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+            background: #04e762;
+            color: #053523;
         }
 
         /* P&L Summary Banner */
@@ -303,42 +346,45 @@
             align-items: center;
             justify-content: center;
             gap: 6px;
-            padding: 8px 14px;
-            border-radius: 9px;
+            padding: 9px 16px;
+            border-radius: 12px;
             border: 1px solid var(--border);
             background: var(--surface);
             color: var(--text);
-            font-size: 13px;
-            font-weight: 600;
+            font-size: 13.5px;
+            font-weight: 700;
             cursor: pointer;
             white-space: nowrap;
             transition: background 0.14s, border-color 0.14s, transform 0.1s;
         }
         .btn:hover { background: var(--surface-soft); }
         .btn:active { transform: scale(0.98); }
-        .btn-primary { background: {{ $themePrimary }}; color: #fff; border-color: {{ $themePrimary }}; }
-        .btn-primary:hover { background: {{ $themeAccent }}; border-color: {{ $themeAccent }}; color: #fff; }
+        .btn-primary { background: #00a1e4; color: #fff; border-color: #00a1e4; }
+        .btn-primary:hover { background: #007bb0; border-color: #007bb0; color: #fff; }
+        [data-theme="dark"] .btn-primary { background: #33b5ec; border-color: #33b5ec; color: #02180e; }
+        [data-theme="dark"] .btn-primary:hover { background: #00a1e4; border-color: #00a1e4; color: #02180e; }
         .btn-danger { background: var(--danger-bg); color: var(--danger); border-color: var(--danger-border); }
         .btn-danger:hover { background: var(--danger-solid); color: #fff; border-color: var(--danger-solid); }
         .btn-danger-solid { background: var(--danger-solid); color: #fff; border-color: var(--danger-solid); }
         .btn-danger-solid:hover { filter: brightness(0.92); color: #fff; }
-        .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
+        .btn-sm { padding: 6px 11px; font-size: 12.5px; border-radius: 10px; }
         .input, select, textarea {
             width: 100%;
-            padding: 9px 12px;
-            border: 1px solid var(--border);
-            border-radius: 9px;
-            font-size: 13.5px;
+            padding: 11px 13px;
+            border: 1.5px solid var(--input-border);
+            border-radius: 11px;
+            font-size: 14px;
             background: var(--input-bg);
             color: var(--text);
             font-family: inherit;
         }
-        .input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary-soft); border-color: var(--primary); }
+        .input:focus, select:focus, textarea:focus { outline: none; border-color: #00a1e4; box-shadow: 0 0 0 3px rgba(0, 161, 228, 0.22); }
+        [data-theme="dark"] .input:focus, [data-theme="dark"] select:focus, [data-theme="dark"] textarea:focus { border-color: #33b5ec; }
         .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
         .table-wrap { overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
         th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--row-border); vertical-align: middle; color: var(--text); }
-        th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.45px; color: var(--muted); background: var(--th-bg); font-weight: 700; white-space: nowrap; }
+        th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); background: var(--th-bg); font-weight: 700; white-space: nowrap; }
         tr:hover td { background: var(--row-hover); }
         .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
         .badge {
@@ -350,12 +396,12 @@
             white-space: nowrap;
         }
         .badge-green { background: var(--success-bg); color: var(--success); }
-        .badge-primary { background: var(--primary-soft); color: var(--primary); }
+        .badge-primary { background: var(--primary-soft); color: var(--primary-mid); }
         .badge-red { background: var(--danger-bg); color: var(--danger); }
         .badge-amber { background: var(--warn-bg); color: var(--warn); }
         .badge-blue { background: var(--info-bg); color: var(--info); }
         .badge-gray { background: var(--gray-bg); color: var(--gray-text); }
-        .alert { padding: 11px 14px; border-radius: 10px; margin-bottom: 16px; font-size: 13.5px; font-weight: 600; }
+        .alert { padding: 12px 15px; border-radius: 12px; margin-bottom: 16px; font-size: 13.5px; font-weight: 600; }
         .alert-success { background: var(--success-bg); color: var(--success); border: 1px solid var(--success-border); }
         .alert-error { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-border); }
 
@@ -440,7 +486,7 @@
         /* Custom Toast Notification */
         .bm-toast {
             position: fixed;
-            bottom: 22px;
+            top: 22px;
             right: 22px;
             z-index: 90;
             padding: 11px 16px;
@@ -460,13 +506,13 @@
         @keyframes bmFadeIn { from { opacity: 0; } to { opacity: 1; } }
         @keyframes bmScaleIn { from { opacity: 0; transform: scale(0.95) translateY(6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
 
-        .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+        .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
         .form-full { grid-column: 1 / -1; }
-        .field label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+        .field label { display: block; font-size: 12.5px; font-weight: 700; color: var(--ink2); margin-bottom: 6px; }
         .check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
         .check-item {
-            display: flex; align-items: center; gap: 8px; padding: 8px 10px;
-            border: 1px solid var(--border); border-radius: 9px; font-size: 12.5px; cursor: pointer;
+            display: flex; align-items: center; gap: 8px; padding: 9px 11px;
+            border: 1px solid var(--border); border-radius: 11px; font-size: 12.5px; cursor: pointer;
             background: var(--surface);
             color: var(--text);
         }
@@ -474,7 +520,7 @@
         .menu-btn { display: none; }
         @media (max-width: 860px) {
             .sidebar { position: fixed; left: -270px; z-index: 50; transition: left 0.2s; }
-            .sidebar.open { left: 0; }
+            .sidebar.open { left: 0; box-shadow: 0 0 60px rgba(2, 24, 14, 0.35); }
             .menu-btn { display: inline-flex; }
             .content { padding: 16px; }
             .topbar { padding: 12px 16px; }
@@ -500,29 +546,29 @@
         </div>
 
         <div class="nav-section">Operations</div>
-        <a href="{{ route('admin.dashboard') }}" class="nav-link {{ request()->routeIs('admin.dashboard') ? 'active' : '' }}">📊 Dashboard &amp; P&amp;L</a>
-        <a href="{{ route('admin.businesses') }}" class="nav-link {{ request()->routeIs('admin.businesses*') ? 'active' : '' }}">🏢 Businesses &amp; Themes</a>
-        <a href="{{ route('admin.products') }}" class="nav-link {{ request()->routeIs('admin.products*') ? 'active' : '' }}">📦 Inventory &amp; Stock</a>
-        <a href="{{ route('admin.invoices') }}" class="nav-link {{ request()->routeIs('admin.invoices*') ? 'active' : '' }}">🧾 POS Sales &amp; Invoices</a>
-        <a href="{{ route('admin.customers') }}" class="nav-link {{ request()->routeIs('admin.customers*') ? 'active' : '' }}">🤝 Customers &amp; Udhaar</a>
-        <a href="{{ route('admin.vendors') }}" class="nav-link {{ request()->routeIs('admin.vendors*') || request()->routeIs('admin.stock_returns*') ? 'active' : '' }}">🏭 Vendors &amp; Returns</a>
-        <a href="{{ route('admin.expenses') }}" class="nav-link {{ request()->routeIs('admin.expenses*') ? 'active' : '' }}">💸 Expenses</a>
-        <a href="{{ route('admin.reports') }}" class="nav-link {{ request()->routeIs('admin.reports*') ? 'active' : '' }}">📈 Monthly P&amp;L Reports</a>
+        <a href="{{ route('admin.dashboard') }}" class="nav-link {{ request()->routeIs('admin.dashboard') ? 'active' : '' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Dashboard &amp; P&amp;L</a>
+        <a href="{{ route('admin.businesses') }}" class="nav-link {{ request()->routeIs('admin.businesses*') ? 'active' : '' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/><path d="M16 9h3a1 1 0 0 1 1 1v11"/><path d="M2 21h20"/><path d="M8 7h2m-2 4h2m-2 4h2m4-8h0m0 4h0m0 4h0"/></svg>Businesses &amp; Themes</a>
+        <a href="{{ route('admin.products') }}" class="nav-link {{ request()->routeIs('admin.products*') ? 'active' : '' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/></svg>Inventory &amp; Stock</a>
+        <a href="{{ route('admin.invoices') }}" class="nav-link {{ request()->routeIs('admin.invoices*') ? 'active' : '' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18l-2.3-1.6-2.4 1.6-2.3-1.6L9.6 21l-2.3-1.6L5 21V3z"/><path d="M9 8h6M9 12h6"/></svg>POS Sales &amp; Invoices</a>
+        <a href="{{ route('admin.customers') }}" class="nav-link {{ request()->routeIs('admin.customers*') ? 'active' : '' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c.6-3.2 2.9-5 6-5s5.4 1.8 6 5"/><path d="M16 5.4a3.5 3.5 0 0 1 0 5.9M20.5 20c-.3-2.5-1.5-4.2-3.3-5.1"/></svg>Customers &amp; Udhaar</a>
+        <a href="{{ route('admin.vendors') }}" class="nav-link {{ request()->routeIs('admin.vendors*') || request()->routeIs('admin.stock_returns*') ? 'active' : '' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V10l6 4v-4l6 4V6h6v15"/><path d="M2 21h20"/></svg>Vendors &amp; Returns</a>
+        <a href="{{ route('admin.expenses') }}" class="nav-link {{ request()->routeIs('admin.expenses*') ? 'active' : '' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5h.01M18 14.5h.01"/></svg>Expenses</a>
+        <a href="{{ route('admin.reports') }}" class="nav-link {{ request()->routeIs('admin.reports*') ? 'active' : '' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20v-6M11 20V5M17 20v-9"/><path d="M3 20h18"/></svg>Monthly P&amp;L Reports</a>
 
         <div class="nav-section">Access Control &amp; Audit</div>
-        <a href="{{ route('admin.audit') }}" class="nav-link {{ request()->routeIs('admin.audit*') ? 'active' : '' }}">🛡️ Activity Log &amp; Deleted</a>
-        <a href="{{ route('admin.users') }}" class="nav-link {{ request()->routeIs('admin.users*') ? 'active' : '' }}">👥 Admins &amp; Staff</a>
-        <a href="{{ route('admin.roles') }}" class="nav-link {{ request()->routeIs('admin.roles*') ? 'active' : '' }}">🔐 Roles &amp; Permissions</a>
-        <a href="{{ route('admin.settings') }}" class="nav-link {{ request()->routeIs('admin.settings*') ? 'active' : '' }}">⚙️ Sync Settings</a>
+        <a href="{{ route('admin.audit') }}" class="nav-link {{ request()->routeIs('admin.audit*') ? 'active' : '' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 2.6v5.2c0 4.6-3 7.7-7 9.2-4-1.5-7-4.6-7-9.2V5.6L12 3z"/><path d="M9 11.5l2.2 2.2 4.3-4.2"/></svg>Activity Log &amp; Deleted</a>
+        <a href="{{ route('admin.users') }}" class="nav-link {{ request()->routeIs('admin.users*') ? 'active' : '' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.5"/><path d="M4 20c.6-3.2 2.9-5 6-5 1.5 0 2.8.4 3.8 1.2"/><path d="M18.5 8v6M15.5 11h6"/></svg>Admins &amp; Staff</a>
+        <a href="{{ route('admin.roles') }}" class="nav-link {{ request()->routeIs('admin.roles*') ? 'active' : '' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.4"/></svg>Roles &amp; Permissions</a>
+        <a href="{{ route('admin.settings') }}" class="nav-link {{ request()->routeIs('admin.settings*') ? 'active' : '' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h8M19 7h0M5 17h2M13 17h6"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/></svg>Sync Settings</a>
 
         <div class="sidebar-footer">
-            <div style="font-size:12px; font-weight:700; color:#fff; padding:0 8px;">{{ session('bm_admin_name', 'Admin') }}</div>
-            <div style="font-size:11px; color:#94a3b8; padding:0 8px 8px; overflow:hidden; text-overflow:ellipsis;">
+            <div class="foot-name">{{ session('bm_admin_name', 'Admin') }}</div>
+            <div class="foot-sub">
                 {{ session('bm_admin_email') }} · {{ session('bm_admin_role', 'Super Admin') }}
             </div>
             <form method="POST" action="{{ route('admin.logout') }}">
                 @csrf
-                <button type="submit" class="btn" style="width:100%; background:rgba(255,255,255,0.08); color:#fff; border-color:rgba(255,255,255,0.16);">
+                <button type="submit" class="btn signout-btn">
                     Sign Out
                 </button>
             </form>
@@ -532,15 +578,15 @@
     <div class="main">
         <header class="topbar">
             <div class="topbar-left">
-                <button type="button" class="btn btn-sm menu-btn" onclick="document.getElementById('sidebar').classList.toggle('open')">☰</button>
+                <button type="button" class="btn btn-sm menu-btn" onclick="document.getElementById('sidebar').classList.toggle('open')" aria-label="Menu"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
                 <h1 class="page-title">@yield('title', 'Dashboard')</h1>
             </div>
 
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
                 <div class="theme-switcher" role="group" aria-label="Appearance mode">
-                    <button type="button" class="theme-btn" data-theme-set="light" onclick="setAdminTheme('light')" title="Light Mode">☀️ Light</button>
-                    <button type="button" class="theme-btn" data-theme-set="dark" onclick="setAdminTheme('dark')" title="Dark Mode">🌙 Dark</button>
-                    <button type="button" class="theme-btn" data-theme-set="auto" onclick="setAdminTheme('auto')" title="System Auto">💻 Auto</button>
+                    <button type="button" class="theme-btn" data-theme-set="light" onclick="setAdminTheme('light')" title="Light Mode">Light</button>
+                    <button type="button" class="theme-btn" data-theme-set="dark" onclick="setAdminTheme('dark')" title="Dark Mode">Dark</button>
+                    <button type="button" class="theme-btn" data-theme-set="auto" onclick="setAdminTheme('auto')" title="System Auto">Auto</button>
                 </div>
 
                 @if(isset($businesses))

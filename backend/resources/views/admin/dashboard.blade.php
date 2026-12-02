@@ -17,15 +17,15 @@
         @endforeach
     </div>
     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-        <a href="{{ route('admin.products') }}" class="btn btn-sm">📦 Manage Stock</a>
-        <a href="{{ route('admin.reports') }}" class="btn btn-sm btn-primary">📈 Full P&amp;L Report</a>
+        <a href="{{ route('admin.products') }}" class="btn btn-sm">Manage Stock</a>
+        <a href="{{ route('admin.reports') }}" class="btn btn-sm btn-primary">Full P&amp;L Report</a>
     </div>
 </div>
 
 @if(($unverifiedBusinessCount ?? 0) > 0)
-<div class="card" style="margin-bottom:16px; border-color:#F59E0B; background:rgba(245, 158, 11, 0.08); display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+<div class="card" style="margin-bottom:16px; border-color:var(--warn-border); background:var(--warn-bg); display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
     <div>
-        <strong style="color:#B45309;">{{ $unverifiedBusinessCount }} Unverified {{ $unverifiedBusinessCount === 1 ? 'Business' : 'Businesses' }} Waiting for Email Verification</strong>
+        <strong style="color:var(--warn);">{{ $unverifiedBusinessCount }} Unverified {{ $unverifiedBusinessCount === 1 ? 'Business' : 'Businesses' }} Waiting for Email Verification</strong>
         <div style="font-size:13px; color:var(--muted); margin-top:2px;">
             Review newly registered businesses that have not completed OTP verification yet, and verify them manually if needed.
         </div>
