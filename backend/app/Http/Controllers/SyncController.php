@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\AuditLogService;
 use App\Services\BusinessResetService;
+use App\Services\PricingTierService;
 use App\Services\PurchaseImportService;
 use App\Services\RbacService;
 use App\Services\VendorLedgerService;
@@ -117,9 +118,11 @@ class SyncController extends Controller
         $hasProductVendorCols = Schema::hasColumn('products', 'vendor_id');
         $hasProductCompanyPolicyCols = Schema::hasColumn('products', 'company') && Schema::hasColumn('products', 'policy');
         $hasPurchaseImportTables = Schema::hasTable('purchase_imports') && Schema::hasTable('purchase_import_items');
+        $hasPricingTiersCol = Schema::hasColumn('businesses', 'pricing_tiers_json');
+        $hasProductTierPricesCol = Schema::hasColumn('products', 'tier_prices_json');
 
         DB::transaction(function () use (
-            $request, $serverTime, $user, $actor, $hasTaxPresetsCol, $hasPricingRulesCol, $hasCustomersTable, $hasInvoiceCustomerCol, $hasInvoiceDuesCols, $hasProductVendorCols, $hasProductCompanyPolicyCols, $hasPurchaseImportTables
+            $request, $serverTime, $user, $actor, $hasTaxPresetsCol, $hasPricingRulesCol, $hasCustomersTable, $hasInvoiceCustomerCol, $hasInvoiceDuesCols, $hasProductVendorCols, $hasProductCompanyPolicyCols, $hasPurchaseImportTables, $hasPricingTiersCol, $hasProductTierPricesCol
         ) {
             foreach ($request->input('businesses', []) as $b) {
                 $bizId = (string) ($b['id'] ?? '');
@@ -166,6 +169,12 @@ class SyncController extends Controller
                 }
                 if ($hasPricingRulesCol) {
                     $bizPayload['pricing_rules_json'] = (string) ($b['pricingRulesJson'] ?? ($existing->pricing_rules_json ?? ''));
+                }
+                if ($hasPricingTiersCol) {
+                    // Dynamic pricing tiers (Round 18). An older app
+                    // build does not send the key at all; the stored
+                    // list is then kept untouched.
+                    $bizPayload['pricing_tiers_json'] = (string) ($b['pricingTiersJson'] ?? ($existing->pricing_tiers_json ?? ''));
                 }
 
                 DB::table('businesses')->updateOrInsert(['id' => $bizId], $bizPayload);
@@ -294,6 +303,23 @@ class SyncController extends Controller
                 }
                 if (Schema::hasColumn('products', 'is_draft')) {
                     $prodPayload['is_draft'] = (bool) ($p['isDraft'] ?? false);
+                }
+                if ($hasProductTierPricesCol) {
+                    // Dynamic tier price map (Round 18), with the
+                    // Round 13 style preservation guard: a push that
+                    // carries no map (older app build) never erases a
+                    // stored one, and when neither side has a map the
+                    // map is derived from the legacy price columns so
+                    // it exists from the first sync on.
+                    $incomingTierPrices = trim((string) ($p['tierPricesJson'] ?? ''));
+                    $existingTierPrices = trim((string) ($existing->tier_prices_json ?? ''));
+                    if ($incomingTierPrices !== '') {
+                        $prodPayload['tier_prices_json'] = $incomingTierPrices;
+                    } elseif ($existingTierPrices !== '') {
+                        $prodPayload['tier_prices_json'] = $existingTierPrices;
+                    } else {
+                        $prodPayload['tier_prices_json'] = json_encode(PricingTierService::legacyPriceMap($prodPayload));
+                    }
                 }
 
                 DB::table('products')->updateOrInsert(['id' => $prodId], $prodPayload);
@@ -950,6 +976,8 @@ class SyncController extends Controller
         $this->vendorLedger->ensureTablesExist();
         $this->purchaseImports->ensureTablesExist();
         $hasInvoiceDuesCols = Schema::hasColumn('invoices', 'previous_dues') && Schema::hasColumn('invoices', 'total_dues');
+        $hasPricingTiersCol = Schema::hasColumn('businesses', 'pricing_tiers_json');
+        $hasProductTierPricesCol = Schema::hasColumn('products', 'tier_prices_json');
         $since = (int) $request->query('since', 0);
         $serverTime = $this->nowMs();
 
@@ -983,6 +1011,7 @@ class SyncController extends Controller
             'pricingTierLabelsJson' => (string) ($b->pricing_tier_labels_json ?? ''),
             'taxPresetsJson' => (string) ($b->tax_presets_json ?? ''),
             'pricingRulesJson' => (string) ($b->pricing_rules_json ?? ''),
+            'pricingTiersJson' => $hasPricingTiersCol ? (string) ($b->pricing_tiers_json ?? '') : '',
             'defaultTaxRate' => (float) $b->default_tax_rate,
             'invoiceFooter' => (string) ($b->invoice_footer ?? ''),
             'createdAt' => (int) $b->created_at_ms,
@@ -1040,6 +1069,14 @@ class SyncController extends Controller
             'distributorPrice' => (float) $p->distributor_price,
             'wholesalerPrice' => (float) $p->wholesaler_price,
             'retailPrice' => (float) $p->retail_price,
+            // Dynamic tier price map (Round 18): the stored map, or
+            // one derived from the legacy columns when the row has
+            // none yet, so a current app always receives a full map.
+            'tierPricesJson' => $hasProductTierPricesCol
+                ? (trim((string) ($p->tier_prices_json ?? '')) !== ''
+                    ? (string) $p->tier_prices_json
+                    : (string) json_encode(PricingTierService::legacyPriceMap($p)))
+                : '',
             'performedById' => (string) ($p->performed_by_id ?? ''),
             'performedByName' => (string) ($p->performed_by_name ?? ''),
             'updatedAt' => (int) $p->updated_at_ms,

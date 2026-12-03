@@ -438,6 +438,12 @@ class PurchaseImportService
         if (Schema::hasColumn('products', 'policy')) {
             $productRow['policy'] = (string) $itemRow['policy'];
         }
+        if (Schema::hasColumn('products', 'tier_prices_json')) {
+            // Draft products carry no selling prices yet (Round 18):
+            // the tier map starts as the all-zero legacy map and is
+            // filled when the draft is completed in the product form.
+            $productRow['tier_prices_json'] = json_encode(\App\Services\PricingTierService::legacyPriceMap($productRow));
+        }
         DB::table('products')->insert($productRow);
         $this->audit->record(
             $actor,
@@ -1003,6 +1009,9 @@ class PurchaseImportService
                 }
                 if (Schema::hasColumn('products', 'policy')) {
                     $productRow['policy'] = (string) $item->policy;
+                }
+                if (Schema::hasColumn('products', 'tier_prices_json')) {
+                    $productRow['tier_prices_json'] = json_encode(\App\Services\PricingTierService::legacyPriceMap($productRow));
                 }
                 DB::table('products')->insert($productRow);
                 $this->audit->record(

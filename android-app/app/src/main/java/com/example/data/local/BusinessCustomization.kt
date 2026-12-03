@@ -207,6 +207,71 @@ object CustomizationJson {
         }
     }
 
+    fun encodePricingTiers(tiers: List<PricingTierDef>): String {
+        val arr = JSONArray()
+        tiers.forEach { tier ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", tier.id)
+                    put("name", tier.name)
+                    put("step", tier.stepPercent)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    /**
+     * Decodes a stored dynamic tier list. Returns an empty list when
+     * the stored value is blank or invalid - callers then derive the
+     * list from the legacy label/step fields (see
+     * [BusinessEntity.pricingTiers]).
+     */
+    fun decodePricingTiers(json: String?): List<PricingTierDef> {
+        if (json.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(json)
+            val result = mutableListOf<PricingTierDef>()
+            val seen = mutableSetOf<String>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id").trim().uppercase()
+                if (id.isEmpty() || !seen.add(id)) continue
+                val name = obj.optString("name").trim()
+                result.add(
+                    PricingTierDef(
+                        id = id,
+                        name = if (name.isNotEmpty()) name else id,
+                        stepPercent = obj.optDouble("step", 0.0).coerceAtLeast(0.0)
+                    )
+                )
+            }
+            result
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun encodeTierPrices(prices: Map<String, Double>): String {
+        val obj = JSONObject()
+        prices.forEach { (id, price) -> obj.put(id, price) }
+        return obj.toString()
+    }
+
+    fun decodeTierPrices(json: String?): Map<String, Double> {
+        if (json.isNullOrBlank()) return emptyMap()
+        return try {
+            val obj = JSONObject(json)
+            val out = mutableMapOf<String, Double>()
+            obj.keys().forEach { key ->
+                out[key.uppercase()] = obj.optDouble(key, 0.0)
+            }
+            out
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
     fun encodePricingRules(rules: PricingMarginRules): String {
         return JSONObject().apply {
             put("ownerMarginMode", rules.ownerMarginMode)
@@ -262,6 +327,48 @@ data class PricingMarginRules(
     val mrpStep: Double = 20.0
 )
 
+/**
+ * One pricing tier of a business's DYNAMIC tier list (Round 18).
+ *
+ * [id] is the stable identity stored on customers and invoices and
+ * used as the key of a product's per-tier price map. The four
+ * historical tiers keep their legacy ids (MRP / DISTRIBUTOR /
+ * WHOLESALER / RETAIL); user-created tiers get generated ids, so a
+ * rename only ever changes [name]. [stepPercent] is the tier's
+ * markup over the cost + owner-margin floor - the semantics the old
+ * fixed step fields always had. List order is the display order
+ * everywhere, and the FIRST tier is the POS fallback when no
+ * customer is picked.
+ */
+data class PricingTierDef(
+    val id: String,
+    val name: String,
+    val stepPercent: Double
+) {
+    companion object {
+        /** Historical tier order: the order the app has always listed them. */
+        val LEGACY_ORDER: List<String> = listOf("RETAIL", "WHOLESALER", "DISTRIBUTOR", "MRP")
+
+        val LEGACY_IDS: Set<String> = LEGACY_ORDER.toSet()
+
+        fun isLegacyId(id: String): Boolean = id.uppercase() in LEGACY_IDS
+
+        fun newId(): String {
+            val raw = java.util.UUID.randomUUID().toString().replace("-", "").take(10)
+            return "T" + raw.uppercase()
+        }
+
+        /** The rules field that historically carried a legacy tier's step. */
+        fun legacyStepOf(rules: PricingMarginRules, tierId: String): Double = when (tierId.uppercase()) {
+            "DISTRIBUTOR" -> rules.distributorStep
+            "WHOLESALER" -> rules.wholesalerStep
+            "RETAIL" -> rules.retailStep
+            "MRP" -> rules.mrpStep
+            else -> 0.0
+        }
+    }
+}
+
 data class SuggestedTierPrices(
     val landedCost: Double,
     val baseFloorPrice: Double,
@@ -271,14 +378,13 @@ data class SuggestedTierPrices(
     val mrpPrice: Double
 )
 
-fun calculateSuggestedTierPrices(
+private fun landedCostAndFloor(
     purchasePrice: Double,
     taxRatePercent: Double,
     taxIncludedInCost: Boolean,
     marginMode: String,
-    marginValue: Double,
-    rules: PricingMarginRules
-): SuggestedTierPrices {
+    marginValue: Double
+): Pair<Double, Double> {
     val cleanCost = purchasePrice.coerceAtLeast(0.0)
     val taxRate = taxRatePercent.coerceIn(0.0, 100.0)
     val landed = if (taxIncludedInCost || taxRate <= 0.0) cleanCost else cleanCost * (1.0 + taxRate / 100.0)
@@ -287,22 +393,106 @@ fun calculateSuggestedTierPrices(
     } else {
         landed * (1.0 + marginValue.coerceAtLeast(0.0) / 100.0)
     }
-    // Whole rupees only: suggested prices never carry paisas (the panel's
-    // computeSuggestedTiersForBusiness rounds the same way).
-    fun roundWhole(v: Double): Double = kotlin.math.round(v)
+    return landed to baseFloor
+}
 
-    val dist = roundWhole(baseFloor * (1.0 + rules.distributorStep.coerceAtLeast(0.0) / 100.0))
-    val whls = roundWhole(baseFloor * (1.0 + rules.wholesalerStep.coerceAtLeast(0.0) / 100.0))
-    val ret = roundWhole(baseFloor * (1.0 + rules.retailStep.coerceAtLeast(0.0) / 100.0))
-    val mrp = roundWhole(baseFloor * (1.0 + rules.mrpStep.coerceAtLeast(0.0) / 100.0))
-
+fun calculateSuggestedTierPrices(
+    purchasePrice: Double,
+    taxRatePercent: Double,
+    taxIncludedInCost: Boolean,
+    marginMode: String,
+    marginValue: Double,
+    rules: PricingMarginRules
+): SuggestedTierPrices {
+    val dynamic = calculateSuggestedTierPricesDynamic(
+        purchasePrice = purchasePrice,
+        taxRatePercent = taxRatePercent,
+        taxIncludedInCost = taxIncludedInCost,
+        marginMode = marginMode,
+        marginValue = marginValue,
+        tiers = PricingTierDef.LEGACY_ORDER.map { id ->
+            PricingTierDef(id, id, PricingTierDef.legacyStepOf(rules, id))
+        }
+    )
     return SuggestedTierPrices(
+        landedCost = dynamic.landedCost,
+        baseFloorPrice = dynamic.baseFloorPrice,
+        distributorPrice = dynamic.prices["DISTRIBUTOR"] ?: 0.0,
+        wholesalerPrice = dynamic.prices["WHOLESALER"] ?: 0.0,
+        retailPrice = dynamic.prices["RETAIL"] ?: 0.0,
+        mrpPrice = dynamic.prices["MRP"] ?: 0.0
+    )
+}
+
+data class DynamicSuggestedPrices(
+    val landedCost: Double,
+    val baseFloorPrice: Double,
+    val prices: Map<String, Double>
+)
+
+/**
+ * Suggested selling prices for a business's dynamic tier list:
+ * every tier's suggestion is the cost + owner-margin floor marked up
+ * by that tier's own step percent - the exact semantics the old
+ * fixed four-tier calculator always had, generalized to any number
+ * of tiers. Whole rupees only: suggested prices never carry paisas
+ * (the panel's calculator rounds the same way).
+ */
+fun calculateSuggestedTierPricesDynamic(
+    purchasePrice: Double,
+    taxRatePercent: Double,
+    taxIncludedInCost: Boolean,
+    marginMode: String,
+    marginValue: Double,
+    tiers: List<PricingTierDef>
+): DynamicSuggestedPrices {
+    val (landed, baseFloor) = landedCostAndFloor(
+        purchasePrice, taxRatePercent, taxIncludedInCost, marginMode, marginValue
+    )
+    fun roundWhole(v: Double): Double = kotlin.math.round(v)
+    val prices = tiers.associate { tier ->
+        tier.id to roundWhole(baseFloor * (1.0 + tier.stepPercent.coerceAtLeast(0.0) / 100.0))
+    }
+    return DynamicSuggestedPrices(
         landedCost = roundWhole(landed),
         baseFloorPrice = roundWhole(baseFloor),
-        distributorPrice = dist,
-        wholesalerPrice = whls,
-        retailPrice = ret,
-        mrpPrice = mrp
+        prices = prices
     )
+}
+
+/**
+ * The product form's price resolution, generalized from the old
+ * fixed chain: each tier takes its typed value first, then the
+ * calculator suggestion, then the PREVIOUS tier's resolved price in
+ * list order; the last tier resolves first and the first tier falls
+ * back to it. With the seeded order this reproduces the historical
+ * chain exactly (MRP typed/suggested, Retail falls back to MRP,
+ * Wholesaler to Retail, Distributor to Wholesaler). Mirrors
+ * PricingTierService::resolveFormPrices on the backend.
+ */
+fun resolveTierFormPrices(
+    typed: Map<String, Double>,
+    suggested: Map<String, Double>,
+    tiers: List<PricingTierDef>
+): Map<String, Double> {
+    if (tiers.isEmpty()) return emptyMap()
+    val ids = tiers.map { it.id }
+    val resolved = mutableMapOf<String, Double>()
+    fun valueFor(id: String): Double {
+        val typedValue = typed[id] ?: 0.0
+        if (typedValue > 0.0) return typedValue
+        return suggested[id] ?: 0.0
+    }
+    val lastId = ids.last()
+    resolved[lastId] = valueFor(lastId)
+    var previousId = lastId
+    for (id in ids) {
+        if (id == lastId) continue
+        var value = valueFor(id)
+        if (value <= 0.0) value = resolved[previousId] ?: 0.0
+        resolved[id] = value
+        previousId = id
+    }
+    return ids.associateWith { id -> kotlin.math.round(resolved[id] ?: 0.0) }
 }
 

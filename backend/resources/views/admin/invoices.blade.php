@@ -53,7 +53,7 @@
                             @endif
                         </td>
                         <td>
-                            <span class="badge badge-blue">{{ $inv->pricing_tier }}</span>
+                            <span class="badge badge-blue">{{ \App\Services\PricingTierService::tierName(\App\Services\PricingTierService::resolveTiers($bizMap[$inv->business_id] ?? null), (string) ($inv->pricing_tier ?? '')) }}</span>
                             <div style="font-size:12px; color:var(--muted); margin-top:2px;">{{ $inv->payment_method }}</div>
                         </td>
                         <td class="num">

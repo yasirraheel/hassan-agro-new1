@@ -704,3 +704,44 @@ Static audit only (no Android SDK here; Asif's Android Studio build is the runti
 ### What Asif must do (round 17)
 1. Rebuild the Android app in Android Studio (no backend change, no migration this round).
 2. Check: open Customize Business and scroll to Default Profit Margin & Tier Auto-Pricing - the Percent % and Flat pills are now exactly as tall as the Owner Margin % field.
+
+## Round 18 (2026-12-03): Pricing tiers are now FULLY DYNAMIC
+
+Asif's requirement: the 4 fixed tiers (MRP / Distributor / Wholesaler / Retail) become a per-business list. A business can create as many tiers as it wants, rename them to anything (Dealer, Field Officer, FO...), reorder them, set each tier's step %, and delete tiers - managed the same in the Android app and the web admin panel, kept in sync.
+
+### Data model
+- A tier has a STABLE string id; the name is only a label. Renaming a tier never touches product prices or customer links.
+- Seeded tiers keep the legacy ids MRP / DISTRIBUTOR / WHOLESALER / RETAIL, so every stored customer.pricing_tier and invoice.pricing_tier value keeps pointing at the same tier. New tiers get generated ids ("T" + 10 uppercase hex chars).
+- `businesses.pricing_tiers_json` = JSON array [{"id":"RETAIL","name":"Retail","step":12},...] in list order. `products.tier_prices_json` = JSON object {tierId: price}.
+- The legacy fields stay and are MIRRORED on every save for legacy ids still in the list (businesses.pricing_tier_labels_json, the four step fields inside pricing_rules_json, products' four price columns), so older builds/readers never contradict the dynamic list.
+- Resolver (derive-on-read): when a stored JSON is empty, readers derive the tier list from the legacy labels + pricing-rule steps (+ industry preset labels) and the product price map from the legacy columns. Both migrations are therefore lossless and idempotent with no risky data rewriting.
+- Seed/list order is [RETAIL, WHOLESALER, DISTRIBUTOR, MRP] (the historical order). The FIRST tier is Retail, which is today's POS walk-in default, so nothing changes for existing businesses until they edit the list. The fallback tier when POS has no customer is the first tier in the list.
+
+### Step semantics (preserved exactly)
+Each tier's suggested price is computed INDEPENDENTLY as floor x (1 + step/100), where floor = purchase cost with the owner margin applied (PERCENT or FLAT) - that is what both existing implementations (Kotlin and PHP) actually did, verified numerically against the Round 6 parity numbers. The dynamic implementation generalizes the same formula to N tiers. Suggestions round to whole rupees in all three calculators (app, panel JS, PHP service), per the Round 9 whole-rupee rule. Stored prices are never rounded by the migration.
+
+### Delete rule (chosen, identical in app and panel)
+Deletion is ALLOWED. Customers assigned to the deleted tier are reassigned to the first remaining tier; the deleted tier's prices are dropped from every product (price-map entry removed; a deleted legacy tier's legacy price column is zeroed); touched rows get fresh timestamps so the change syncs. Deleting the last remaining tier is refused - a business always keeps at least 1 tier.
+
+### Migrations
+- Backend: `2026_01_14_000000_add_dynamic_pricing_tiers.php` adds businesses.pricing_tiers_json and products.tier_prices_json (both Schema-guarded) with an idempotent PHP backfill (only rows whose new column is NULL/''): businesses get their tier list derived from current labels + rules steps; products get their price map from the four legacy columns.
+- Android: Room v9 to v10, MIGRATION_9_10 adds businesses.pricingTiersJson and products.tierPricesJson (TEXT NOT NULL DEFAULT '').
+
+### What changed
+Backend: new PricingTierService (resolveTiers / tierName / resolveTierId / effectivePriceMap / priceForTier / suggestedPrices / resolveFormPrices / legacyMirrors); SyncController push/pull carry both new JSON fields with a preservation guard (an old app pushing a product without tierPricesJson never erases the stored map; the app pushes its RESOLVED tier list and EFFECTIVE price map); AdminController uses the service for the product-form calculator, customer tier resolution, reports tier names, and CSV exports (single-business product export uses that business's tier names as price columns; invoice export prints tier names); AuthController seeds pricing_tiers_json on business creation; PurchaseImportService writes an all-zero tier map for import-created products; businesses panel gets a dynamic tier editor (add / rename / reorder / delete / step %, custom controls only); products panel generates one price field per tier of the selected business; customers panel builds the tier select from the business's dynamic list; invoices list + invoice page print tier NAMES.
+Android: BusinessCustomization (PricingTierDef, dynamic calculator, form-price resolver, JSON codecs); Entities (BusinessEntity.pricingTiers / tierLabelForId / resolveTierId / defaultTierId, ProductEntity.tierPricesMap / priceForTierId); AppDatabase v10; SyncModels DTOs; repository saveBusiness applies the delete rule in a transaction; AppViewModel billing draft carries a tier id (customer pick resolves against the dynamic list, clearing reverts to the pre-pick tier, fresh sales start on the first tier, saveProduct fills missing per-tier prices from dynamic suggestions); POS (BillingScreen + PosCheckoutSheet) tier chips iterate the dynamic list and cart pricing uses priceForTierId; CustomersTabContent tier chips + card badge use the dynamic list; InventoryScreen product card shows one pill per tier and the product form generates one editable price field per tier with Auto (+step%) / Custom hints; SettingsScreen has ONE shared PricingTiersEditor (name + step % + Up / Down / Delete + Add Tier, text-only buttons, 56.dp fields, delete refused at 1 tier) used by both the full Customize Business sheet and the quick Profit Margin card; InvoicePdfGenerator prints the tier name via tierLabelForId.
+
+### Verification (isolated rig, production untouched)
+- Backend rig 19/19: pre-Round-18 database seeded with a business whose MRP slot is named "FO" and steps 5/2/1/10 (Retail/Wholesaler/Distributor/MRP) plus a product with cost 1000 and stored prices 1176 / 1102.50 / 1050 / 1260. After the migration: pricing_tiers_json carries the custom names and steps in seeded order; tier_prices_json equals the four stored prices exactly (lossless, 1102.50 kept); running the migration a second time changes nothing (idempotent). Calculator parity (cost 1000, margin 5%): 1050 / 1103 / 1176 / 1260 (whole-rupee suggestions). Adding a 5th tier "Dealer" step 8 at margin 30%: floor 1300, Dealer suggestion 1404, FO 1430, and priceForTier returns the Dealer price for POS. Rename FO to "Field Officer": product price map keys and the customer's tier id untouched, new name resolves. Delete the in-use MRP tier via the real AdminController code path: the customer is reassigned to the first tier (RETAIL), the MRP price is dropped from the product map, the legacy mrp_price column is zeroed, other prices intact.
+- Sync round trip over real HTTP 9/9: login, push a business with 5 tiers (incl. Dealer) and a product with a Dealer price, pull returns both byte-identical; an old-style push without tierPricesJson does not erase the stored price map.
+- Panel (Playwright, 1366px and 390px): login; businesses editor renders all 5 tier rows with Dealer and FO; products form generates a price field per tier including Dealer after switching the business; no horizontal overflow at 390px.
+- Android: static audit only (no Android SDK here; Asif's Android Studio build is the runtime check). Brace/paren/bracket balance 0 on all 12 edited Kotlin files; no remaining PricingTier.entries iteration or priceForTier( calls in POS/customer/product UI.
+
+### Known leftovers (honest)
+- The app's sales CSV export (CsvExporter.buildSalesCsv) still prints the raw tier id, because that function has no BusinessEntity in scope; for seeded tiers the ids are the legacy names (RETAIL etc.), so the output reads the same as before. Giving it names needs the business passed in - a small follow-up.
+- Panel invoice/receipt tier names and reports were converted; any older stored invoice keeps its tier id and resolves its name against the business's CURRENT list (a renamed tier shows its new name on old invoices, which is the intended label behavior).
+
+### What Asif must do (round 18)
+1. Deploy the backend (ONE new migration: 2026_01_14) - this also runs the still-pending 2026_01_13 migration if it has not run yet.
+2. Rebuild the Android app in Android Studio (Room v10).
+3. Check: Customize Business shows your tiers as FO / Distributor / Wholesaler / Retail with steps 10 / 1 / 2 / 5 - unchanged until you edit. Add a test tier (e.g. Dealer), open a product, and its price field appears in the calculator; POS shows the new tier chip.

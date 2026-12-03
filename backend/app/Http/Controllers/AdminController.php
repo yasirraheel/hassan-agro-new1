@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\AppClientAuthService;
 use App\Services\AuditLogService;
 use App\Services\BusinessResetService;
+use App\Services\PricingTierService;
 use App\Services\ProfitLossService;
 use App\Services\PurchaseImportService;
 use App\Services\RbacService;
@@ -446,11 +447,26 @@ class AdminController extends Controller
             'wholesaler_step' => ['nullable', 'numeric', 'min:0'],
             'retail_step' => ['nullable', 'numeric', 'min:0'],
             'mrp_step' => ['nullable', 'numeric', 'min:0'],
+            'pricing_tiers_json' => ['nullable', 'string', 'max:20000'],
         ]);
 
         $presets = config('sync.business_presets', []);
         $bType = strtoupper((string) ($data['business_type'] ?? 'GENERAL'));
         $preset = $presets[$bType] ?? $presets['GENERAL'];
+
+        // Dynamic pricing tiers (Round 18): the form's tier list, or
+        // the industry preset's four tiers with the default steps.
+        $tiers = PricingTierService::decodeTierList($data['pricing_tiers_json'] ?? null);
+        if ($tiers === []) {
+            $presetLabels = $preset['pricing_tier_labels'] ?? PricingTierService::DEFAULT_LABELS;
+            foreach (PricingTierService::LEGACY_ORDER as $tierId) {
+                $tiers[] = [
+                    'id' => $tierId,
+                    'name' => (string) ($presetLabels[$tierId] ?? PricingTierService::DEFAULT_LABELS[$tierId] ?? $tierId),
+                    'step' => PricingTierService::DEFAULT_STEPS[$tierId] ?? 0.0,
+                ];
+            }
+        }
 
         $now = $this->rbac->nowMs();
         $businessId = (string) Str::uuid();
@@ -482,8 +498,16 @@ class AdminController extends Controller
             'is_deleted' => false,
         ];
         if (\Illuminate\Support\Facades\Schema::hasColumn('businesses', 'pricing_rules_json')) {
-            $insertData['pricing_rules_json'] = $this->buildPricingRulesJson($data);
+            $insertData['pricing_rules_json'] = $this->buildPricingRulesJsonWithTiers($data, $tiers);
         }
+        if (\Illuminate\Support\Facades\Schema::hasColumn('businesses', 'pricing_tiers_json')) {
+            $insertData['pricing_tiers_json'] = PricingTierService::encodeTierList($tiers);
+        }
+        // Keep the legacy label map mirroring the tier list's legacy
+        // tiers, so older readers never contradict the dynamic list.
+        $insertData['pricing_tier_labels_json'] = json_encode(
+            PricingTierService::legacyMirrors($tiers)['labels']
+        );
         DB::table('businesses')->insert($insertData);
 
         try {
@@ -520,61 +544,184 @@ class AdminController extends Controller
         ]);
     }
 
+    /**
+     * Dynamic pricing tiers (Round 18): decode the business form's
+     * tier list (the editor submits it as one JSON field). Falls back
+     * to the business's currently resolved list, then to the defaults,
+     * so a post without the field can never wipe a business's tiers.
+     * A list can never be empty: at least one tier must remain.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<int, array{id: string, name: string, step: float}>
+     */
+    private function parsePricingTiersInput(array $data, ?object $existingBiz = null): array
+    {
+        $tiers = PricingTierService::decodeTierList($data['pricing_tiers_json'] ?? null);
+        if ($tiers === []) {
+            $tiers = $existingBiz
+                ? PricingTierService::resolveTiers($existingBiz)
+                : PricingTierService::defaultTiers();
+        }
+        return $tiers;
+    }
+
+    /**
+     * Pricing rules JSON with the tier list's step mirrors applied:
+     * the owner margin comes from the form, and the four legacy step
+     * fields mirror the steps of the legacy tiers still in the list,
+     * so the legacy fields never contradict the dynamic list.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<int, array{id: string, name: string, step: float}>  $tiers
+     */
+    private function buildPricingRulesJsonWithTiers(array $data, array $tiers): string
+    {
+        $rules = json_decode($this->buildPricingRulesJson($data), true) ?: [];
+        foreach (PricingTierService::legacyMirrors($tiers)['steps'] as $ruleKey => $step) {
+            $rules[$ruleKey] = $step;
+        }
+        return json_encode($rules);
+    }
+
+    /**
+     * Tier deletion side effects (Round 18, decided rule - identical
+     * in the app): deleting a tier is allowed; customers assigned to
+     * it move to the first remaining tier, and the tier's prices are
+     * dropped from every product of the business (a deleted legacy
+     * tier's legacy price column is zeroed). Touched rows get a fresh
+     * server_modified_at_ms so the change syncs to the app.
+     *
+     * @param  array<int, array{id: string, name: string, step: float}>  $oldTiers
+     * @param  array<int, array{id: string, name: string, step: float}>  $newTiers
+     */
+    private function applyTierDeletions(string $businessId, array $oldTiers, array $newTiers, int $now): void
+    {
+        $newIds = array_map(static fn ($t) => strtoupper((string) $t['id']), $newTiers);
+        $removedIds = [];
+        foreach ($oldTiers as $tier) {
+            $id = strtoupper((string) $tier['id']);
+            if (!in_array($id, $newIds, true)) {
+                $removedIds[] = $id;
+            }
+        }
+        if ($removedIds === [] || $newTiers === []) {
+            return;
+        }
+        $fallbackTierId = (string) $newTiers[0]['id'];
+
+        if (Schema::hasTable('customers')) {
+            DB::table('customers')
+                ->where('business_id', $businessId)
+                ->whereIn('pricing_tier', $removedIds)
+                ->update([
+                    'pricing_tier' => $fallbackTierId,
+                    'updated_at_ms' => $now,
+                    'server_modified_at_ms' => $now,
+                ]);
+        }
+
+        $hasTierPricesCol = Schema::hasColumn('products', 'tier_prices_json');
+        $products = DB::table('products')->where('business_id', $businessId)->get();
+        foreach ($products as $product) {
+            $update = [];
+            foreach ($removedIds as $removedId) {
+                $column = PricingTierService::LEGACY_PRICE_COLUMNS[$removedId] ?? null;
+                if ($column !== null && (float) ($product->{$column} ?? 0) != 0.0) {
+                    $update[$column] = 0;
+                }
+            }
+            if ($hasTierPricesCol) {
+                $map = PricingTierService::effectivePriceMap($product);
+                $changed = false;
+                foreach ($removedIds as $removedId) {
+                    if (array_key_exists($removedId, $map)) {
+                        unset($map[$removedId]);
+                        $changed = true;
+                    }
+                }
+                if ($changed) {
+                    $update['tier_prices_json'] = json_encode($map);
+                }
+            }
+            if ($update !== []) {
+                $update['updated_at_ms'] = $now;
+                $update['server_modified_at_ms'] = $now;
+                DB::table('products')->where('id', $product->id)->update($update);
+            }
+        }
+    }
+
+    /**
+     * Suggested selling prices for the business's dynamic tier list,
+     * keyed by tier id. The product form's Smart Cost & Margin
+     * Calculator lets the admin override the margin mode/value for
+     * this save, exactly like the app product editor (the override is
+     * a form-session value only; it is never stored).
+     *
+     * @return array<string, float>
+     */
     private function computeSuggestedTiersForBusiness(string $businessId, float $purchasePrice, ?string $marginMode = null, ?float $marginValue = null): array
     {
-        $cost = max(0.0, $purchasePrice);
+        $biz = DB::table('businesses')->where('id', $businessId)->first();
+        $tiers = PricingTierService::resolveTiers($biz);
         $rules = [
             'ownerMarginMode' => 'PERCENT',
             'ownerMarginValue' => 5.0,
-            'distributorStep' => 0.0,
-            'wholesalerStep' => 5.0,
-            'retailStep' => 12.0,
-            'mrpStep' => 20.0,
         ];
-        if (\Illuminate\Support\Facades\Schema::hasColumn('businesses', 'pricing_rules_json')) {
-            $biz = DB::table('businesses')->where('id', $businessId)->first();
-            $decoded = $biz && !empty($biz->pricing_rules_json)
-                ? json_decode((string) $biz->pricing_rules_json, true)
-                : null;
+        if ($biz && \Illuminate\Support\Facades\Schema::hasColumn('businesses', 'pricing_rules_json') && !empty($biz->pricing_rules_json)) {
+            $decoded = json_decode((string) $biz->pricing_rules_json, true);
             if (is_array($decoded)) {
                 $rules = array_merge($rules, $decoded);
             }
         }
-        // The product form's Smart Cost & Margin Calculator lets the admin
-        // override the margin mode/value for this save, exactly like the
-        // app product editor (the override is a form-session value only;
-        // it is never stored on the product or the business).
         if ($marginMode !== null && $marginMode !== '') {
             $rules['ownerMarginMode'] = strtoupper($marginMode);
         }
         if ($marginValue !== null) {
             $rules['ownerMarginValue'] = $marginValue;
         }
-        $mode = strtoupper((string) ($rules['ownerMarginMode'] ?? 'PERCENT'));
-        $marginVal = max(0.0, (float) ($rules['ownerMarginValue'] ?? 5.0));
-        $baseFloor = $mode === 'FLAT'
-            ? ($cost + $marginVal)
-            : ($cost * (1.0 + $marginVal / 100.0));
-
-        return [
-            'distributor' => round($baseFloor * (1.0 + max(0.0, (float) ($rules['distributorStep'] ?? 0.0)) / 100.0)),
-            'wholesaler' => round($baseFloor * (1.0 + max(0.0, (float) ($rules['wholesalerStep'] ?? 5.0)) / 100.0)),
-            'retail' => round($baseFloor * (1.0 + max(0.0, (float) ($rules['retailStep'] ?? 12.0)) / 100.0)),
-            'mrp' => round($baseFloor * (1.0 + max(0.0, (float) ($rules['mrpStep'] ?? 20.0)) / 100.0)),
-        ];
+        return PricingTierService::suggestedPrices(
+            $purchasePrice,
+            (string) ($rules['ownerMarginMode'] ?? 'PERCENT'),
+            (float) ($rules['ownerMarginValue'] ?? 5.0),
+            $tiers
+        );
     }
 
     /**
-     * Tier price resolution with the app product editor's exact fallback
-     * chain: each tier takes the typed value first, then the calculator
-     * suggestion, then the next tier in the chain (retail falls back to
-     * MRP, wholesaler to retail, distributor to wholesaler).
+     * Tier price resolution with the app product editor's exact
+     * fallback chain, generalized to the dynamic tier list: each tier
+     * takes the typed value first, then the calculator suggestion,
+     * then the previous tier's resolved price (the last tier resolves
+     * first and the first tier falls back to it). With the seeded
+     * order this is the historical chain (retail falls back to MRP,
+     * wholesaler to retail, distributor to wholesaler). Typed values
+     * come from the form's per-tier inputs; the four legacy price
+     * fields are still honoured when per-tier inputs are absent.
      *
      * @param array<string, mixed> $data
-     * @return array{mrp: float, distributor: float, wholesaler: float, retail: float}
+     * @return array<string, float> prices keyed by tier id
      */
     private function productFormTierPrices(array $data, float $purchasePrice): array
     {
+        $biz = DB::table('businesses')->where('id', (string) ($data['business_id'] ?? ''))->first();
+        $tiers = PricingTierService::resolveTiers($biz);
+
+        $typed = [];
+        if (isset($data['tier_prices']) && is_array($data['tier_prices'])) {
+            foreach ($data['tier_prices'] as $tierId => $value) {
+                $typed[strtoupper((string) $tierId)] = (float) $value;
+            }
+        } else {
+            foreach (PricingTierService::LEGACY_PRICE_COLUMNS as $tierId => $column) {
+                // The legacy form fields share the column names
+                // (mrp_price, distributor_price, ...).
+                if (isset($data[$column])) {
+                    $typed[$tierId] = (float) $data[$column];
+                }
+            }
+        }
+
         $suggested = $purchasePrice > 0
             ? $this->computeSuggestedTiersForBusiness(
                 (string) $data['business_id'],
@@ -584,28 +731,11 @@ class AdminController extends Controller
                     ? (float) $data['margin_value']
                     : null
             )
-            : ['distributor' => 0.0, 'wholesaler' => 0.0, 'retail' => 0.0, 'mrp' => 0.0];
-
-        $mrp = (float) ($data['mrp_price'] ?? 0);
-        if ($mrp <= 0) {
-            $mrp = $purchasePrice > 0 ? (float) $suggested['mrp'] : 0.0;
-        }
-        $retail = (float) ($data['retail_price'] ?? 0);
-        if ($retail <= 0) {
-            $retail = ($purchasePrice > 0 && (float) $suggested['retail'] > 0) ? (float) $suggested['retail'] : $mrp;
-        }
-        $whls = (float) ($data['wholesaler_price'] ?? 0);
-        if ($whls <= 0) {
-            $whls = ($purchasePrice > 0 && (float) $suggested['wholesaler'] > 0) ? (float) $suggested['wholesaler'] : $retail;
-        }
-        $dist = (float) ($data['distributor_price'] ?? 0);
-        if ($dist <= 0) {
-            $dist = ($purchasePrice > 0 && (float) $suggested['distributor'] > 0) ? (float) $suggested['distributor'] : $whls;
-        }
+            : [];
 
         // Whole rupees only: the form shows whole prices, so whole
         // prices are what save (no hidden paisas in any price field).
-        return ['mrp' => round($mrp), 'distributor' => round($dist), 'wholesaler' => round($whls), 'retail' => round($retail)];
+        return PricingTierService::resolveFormPrices($typed, $suggested, $tiers);
     }
 
     /**
@@ -886,6 +1016,7 @@ class AdminController extends Controller
             'wholesaler_step' => ['nullable', 'numeric', 'min:0'],
             'retail_step' => ['nullable', 'numeric', 'min:0'],
             'mrp_step' => ['nullable', 'numeric', 'min:0'],
+            'pricing_tiers_json' => ['nullable', 'string', 'max:20000'],
         ]);
 
         $presets = config('sync.business_presets', []);
@@ -927,10 +1058,25 @@ class AdminController extends Controller
             'updated_at_ms' => $now,
             'server_modified_at_ms' => $now,
         ];
+        // Dynamic pricing tiers (Round 18): the submitted list
+        // replaces the stored one; deletions reassign customers to
+        // the first remaining tier and drop the deleted tiers'
+        // product prices (see PricingTierService / applyTierDeletions).
+        $oldTiers = PricingTierService::resolveTiers($oldBusiness);
+        $newTiers = $this->parsePricingTiersInput($data, $oldBusiness);
         if (\Illuminate\Support\Facades\Schema::hasColumn('businesses', 'pricing_rules_json')) {
-            $updateData['pricing_rules_json'] = $this->buildPricingRulesJson($data);
+            $updateData['pricing_rules_json'] = $this->buildPricingRulesJsonWithTiers($data, $newTiers);
         }
-        DB::table('businesses')->where('id', $id)->update($updateData);
+        if (\Illuminate\Support\Facades\Schema::hasColumn('businesses', 'pricing_tiers_json')) {
+            $updateData['pricing_tiers_json'] = PricingTierService::encodeTierList($newTiers);
+        }
+        $updateData['pricing_tier_labels_json'] = json_encode(
+            PricingTierService::legacyMirrors($newTiers)['labels']
+        );
+        DB::transaction(function () use ($id, $updateData, $oldTiers, $newTiers, $now) {
+            DB::table('businesses')->where('id', $id)->update($updateData);
+            $this->applyTierDeletions($id, $oldTiers, $newTiers, $now);
+        });
         $newBusiness = DB::table('businesses')->where('id', $id)->first();
 
         $this->audit->record(
@@ -1108,6 +1254,8 @@ class AdminController extends Controller
             'distributor_price' => ['nullable', 'numeric', 'min:0'],
             'wholesaler_price' => ['nullable', 'numeric', 'min:0'],
             'retail_price' => ['nullable', 'numeric', 'min:0'],
+            'tier_prices' => ['nullable', 'array'],
+            'tier_prices.*' => ['nullable', 'numeric', 'min:0'],
             'vendor_id' => ['nullable', 'string', 'max:64'],
             'vendor_settlement_mode' => ['nullable', 'string', 'in:NONE,VENDOR_ACCOUNT,DIRECT_PAYMENT'],
             'margin_mode' => ['nullable', 'string', 'in:PERCENT,FLAT'],
@@ -1121,10 +1269,10 @@ class AdminController extends Controller
         $expiryMs = $this->productFormExpiryMs($data, null);
         $purchasePrice = round((float) ($data['purchase_price'] ?? 0));
         $tiers = $this->productFormTierPrices($data, $purchasePrice);
-        $mrpPrice = $tiers['mrp'];
-        $distPrice = $tiers['distributor'];
-        $whlsPrice = $tiers['wholesaler'];
-        $retailPrice = $tiers['retail'];
+        $mrpPrice = (float) ($tiers['MRP'] ?? 0);
+        $distPrice = (float) ($tiers['DISTRIBUTOR'] ?? 0);
+        $whlsPrice = (float) ($tiers['WHOLESALER'] ?? 0);
+        $retailPrice = (float) ($tiers['RETAIL'] ?? 0);
         [$vendorId, $vendorName] = $this->productFormVendor($data);
 
         // No Company field anymore: the supplier vendor IS the company.
@@ -1168,6 +1316,11 @@ class AdminController extends Controller
         if (Schema::hasColumn('products', 'vendor_id')) {
             $productInsert['vendor_id'] = $vendorId;
             $productInsert['vendor_name'] = $vendorName;
+        }
+        if (Schema::hasColumn('products', 'tier_prices_json')) {
+            // Dynamic tier price map (Round 18); the four legacy
+            // columns above mirror it for the legacy tier ids.
+            $productInsert['tier_prices_json'] = json_encode($tiers);
         }
         if ($saveAsDraft && Schema::hasColumn('products', 'is_draft')) {
             $productInsert['is_draft'] = true;
@@ -1229,6 +1382,8 @@ class AdminController extends Controller
             'distributor_price' => ['nullable', 'numeric', 'min:0'],
             'wholesaler_price' => ['nullable', 'numeric', 'min:0'],
             'retail_price' => ['nullable', 'numeric', 'min:0'],
+            'tier_prices' => ['nullable', 'array'],
+            'tier_prices.*' => ['nullable', 'numeric', 'min:0'],
             'vendor_id' => ['nullable', 'string', 'max:64'],
             'vendor_settlement_mode' => ['nullable', 'string', 'in:NONE,VENDOR_ACCOUNT,DIRECT_PAYMENT'],
             'margin_mode' => ['nullable', 'string', 'in:PERCENT,FLAT'],
@@ -1264,10 +1419,10 @@ class AdminController extends Controller
             'stock_qty' => (int) $data['stock_qty'],
             'low_stock_threshold' => (int) $data['low_stock_threshold'],
             'purchase_price' => $purchasePrice,
-            'mrp_price' => $tiers['mrp'],
-            'distributor_price' => $tiers['distributor'],
-            'wholesaler_price' => $tiers['wholesaler'],
-            'retail_price' => $tiers['retail'],
+            'mrp_price' => (float) ($tiers['MRP'] ?? 0),
+            'distributor_price' => (float) ($tiers['DISTRIBUTOR'] ?? 0),
+            'wholesaler_price' => (float) ($tiers['WHOLESALER'] ?? 0),
+            'retail_price' => (float) ($tiers['RETAIL'] ?? 0),
             'performed_by_id' => $this->currentAdminId($request),
             'performed_by_name' => $this->currentAdminName($request),
             'updated_at_ms' => $now,
@@ -1276,6 +1431,9 @@ class AdminController extends Controller
         if (Schema::hasColumn('products', 'vendor_id')) {
             $prodUpdate['vendor_id'] = $vendorId;
             $prodUpdate['vendor_name'] = $vendorName;
+        }
+        if (Schema::hasColumn('products', 'tier_prices_json')) {
+            $prodUpdate['tier_prices_json'] = json_encode($tiers);
         }
         DB::table('products')->where('id', $id)->update($prodUpdate);
         $newProduct = DB::table('products')->where('id', $id)->first();
@@ -1716,7 +1874,13 @@ class AdminController extends Controller
             'phone' => trim((string) ($data['phone'] ?? '')),
             'email' => trim((string) ($data['email'] ?? '')),
             'address' => trim((string) ($data['address'] ?? '')),
-            'pricing_tier' => strtoupper((string) ($data['pricing_tier'] ?? 'RETAIL')),
+            // Dynamic tiers (Round 18): the stored value must be a
+            // tier of the customer's business; anything else resolves
+            // to the business's first tier.
+            'pricing_tier' => PricingTierService::resolveTierId(
+                PricingTierService::resolveTiers(DB::table('businesses')->where('id', $data['business_id'])->first()),
+                (string) ($data['pricing_tier'] ?? '')
+            ),
             'credit_limit' => (float) ($data['credit_limit'] ?? 0),
             'opening_balance' => (float) ($data['opening_balance'] ?? 0),
             'notes' => trim((string) ($data['notes'] ?? '')),
@@ -1766,7 +1930,10 @@ class AdminController extends Controller
             'phone' => trim((string) ($data['phone'] ?? '')),
             'email' => trim((string) ($data['email'] ?? '')),
             'address' => trim((string) ($data['address'] ?? '')),
-            'pricing_tier' => strtoupper((string) ($data['pricing_tier'] ?? 'RETAIL')),
+            'pricing_tier' => PricingTierService::resolveTierId(
+                PricingTierService::resolveTiers(DB::table('businesses')->where('id', $data['business_id'])->first()),
+                (string) ($data['pricing_tier'] ?? '')
+            ),
             'credit_limit' => (float) ($data['credit_limit'] ?? 0),
             'opening_balance' => (float) ($data['opening_balance'] ?? 0),
             'notes' => trim((string) ($data['notes'] ?? '')),
@@ -2448,6 +2615,13 @@ class AdminController extends Controller
         $expensesByCategory = $pl['expensesByCategory'];
         $salesByPayment = $invoices->groupBy('payment_method')->map(fn ($g) => (float) $g->sum('grand_total'))->sortDesc();
         $salesByTier = $invoices->groupBy('pricing_tier')->map(fn ($g) => (float) $g->sum('grand_total'))->sortDesc();
+        if ($selectedBizId !== '') {
+            // Dynamic tiers (Round 18): show tier names, not raw ids.
+            $tierList = PricingTierService::resolveTiers($bizMap[$selectedBizId] ?? null);
+            $salesByTier = $salesByTier->mapWithKeys(
+                fn ($amt, $tierId) => [PricingTierService::tierName($tierList, (string) $tierId) => $amt]
+            );
+        }
         $salesByAdmin = $invoices->groupBy(fn ($i) => $i->performed_by_name ?: 'Unassigned')
             ->map(fn ($g) => (float) $g->sum('grand_total'))->sortDesc();
 
@@ -2675,23 +2849,46 @@ class AdminController extends Controller
     public function exportProductsCsv(Request $request): StreamedResponse
     {
         $selectedBizId = $this->selectedBusinessId($request);
-        $bizMap = $this->activeBusinesses()->pluck('name', 'id');
+        $businesses = $this->activeBusinesses();
+        $bizMap = $businesses->pluck('name', 'id');
         $rows = DB::table('products')->where('is_deleted', false)
             ->when($selectedBizId !== '', fn ($q) => $q->where('business_id', $selectedBizId))
             ->orderBy('name')->get();
 
-        return response()->streamDownload(function () use ($rows, $bizMap) {
+        // Dynamic tiers (Round 18): with one business selected, the
+        // price columns are that business's tiers by name; across
+        // businesses the four legacy columns remain the common set.
+        $selectedTiers = $selectedBizId !== ''
+            ? PricingTierService::resolveTiers($businesses->firstWhere('id', $selectedBizId))
+            : [];
+
+        return response()->streamDownload(function () use ($rows, $bizMap, $selectedTiers) {
             $out = fopen('php://output', 'w');
-            fputcsv($out, ['Business', 'Product', 'Brand', 'Category', 'Pack Size', 'Barcode', 'Batch', 'Expiry Date', 'Stock Qty', 'Low Alert', 'Cost', 'MRP', 'Distributor', 'Wholesaler', 'Retail', 'Updated By']);
+            $priceHeaders = $selectedTiers !== []
+                ? array_map(static fn ($t) => (string) $t['name'], $selectedTiers)
+                : ['MRP', 'Distributor', 'Wholesaler', 'Retail'];
+            fputcsv($out, array_merge(
+                ['Business', 'Product', 'Brand', 'Category', 'Pack Size', 'Barcode', 'Batch', 'Expiry Date', 'Stock Qty', 'Low Alert', 'Cost'],
+                $priceHeaders,
+                ['Updated By']
+            ));
             foreach ($rows as $p) {
                 $exp = $p->expiry_date_millis > 0 ? Carbon::createFromTimestampMs($p->expiry_date_millis)->format('Y-m-d') : '';
-                fputcsv($out, [
-                    $bizMap[$p->business_id] ?? '',
-                    $p->name, $p->brand, $p->category, $p->pack_size, $p->barcode, $p->batch_number,
-                    $exp, $p->stock_qty, $p->low_stock_threshold, $p->purchase_price,
-                    $p->mrp_price, $p->distributor_price, $p->wholesaler_price, $p->retail_price,
-                    $p->performed_by_name ?? '',
-                ]);
+                if ($selectedTiers !== []) {
+                    $map = PricingTierService::effectivePriceMap($p);
+                    $prices = array_map(static fn ($t) => $map[(string) $t['id']] ?? 0, $selectedTiers);
+                } else {
+                    $prices = [$p->mrp_price, $p->distributor_price, $p->wholesaler_price, $p->retail_price];
+                }
+                fputcsv($out, array_merge(
+                    [
+                        $bizMap[$p->business_id] ?? '',
+                        $p->name, $p->brand, $p->category, $p->pack_size, $p->barcode, $p->batch_number,
+                        $exp, $p->stock_qty, $p->low_stock_threshold, $p->purchase_price,
+                    ],
+                    $prices,
+                    [$p->performed_by_name ?? '']
+                ));
             }
             fclose($out);
         }, 'business-manager-inventory-' . date('Y-m-d') . '.csv', ['Content-Type' => 'text/csv']);
@@ -2700,19 +2897,24 @@ class AdminController extends Controller
     public function exportInvoicesCsv(Request $request): StreamedResponse
     {
         $selectedBizId = $this->selectedBusinessId($request);
-        $bizMap = $this->activeBusinesses()->pluck('name', 'id');
+        $businesses = $this->activeBusinesses();
+        $bizMap = $businesses->pluck('name', 'id');
+        $bizTiers = $businesses->mapWithKeys(
+            fn ($b) => [(string) $b->id => PricingTierService::resolveTiers($b)]
+        );
         $rows = DB::table('invoices')->where('is_deleted', false)
             ->when($selectedBizId !== '', fn ($q) => $q->where('business_id', $selectedBizId))
             ->orderByDesc('created_at_ms')->get();
 
-        return response()->streamDownload(function () use ($rows, $bizMap) {
+        return response()->streamDownload(function () use ($rows, $bizMap, $bizTiers) {
             $out = fopen('php://output', 'w');
             fputcsv($out, ['Business', 'Invoice #', 'Date', 'Customer', 'Phone', 'Tier', 'Subtotal', 'Discount', 'Tax', 'Grand Total', 'Paid', 'Balance Due', 'Payment Method', 'Status', 'Returned', 'Performed By']);
             foreach ($rows as $i) {
                 $dt = $i->created_at_ms > 0 ? Carbon::createFromTimestampMs($i->created_at_ms)->format('Y-m-d H:i') : '';
                 fputcsv($out, [
                     $bizMap[$i->business_id] ?? '',
-                    $i->invoice_number, $dt, $i->customer_name, $i->customer_phone, $i->pricing_tier,
+                    $i->invoice_number, $dt, $i->customer_name, $i->customer_phone,
+                    PricingTierService::tierName($bizTiers[(string) $i->business_id] ?? [], (string) ($i->pricing_tier ?? '')),
                     $i->subtotal, $i->discount_amount, $i->tax_amount, $i->grand_total,
                     $i->amount_paid, $i->balance_due, $i->payment_method, $i->payment_status,
                     $i->is_returned ? 'YES' : 'NO', $i->performed_by_name ?? '',

@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PurchaseImportEntity::class,
         PurchaseImportItemEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -308,6 +308,23 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // v10: dynamic pricing tiers (Round 18). businesses gains the
+        // business's own tier list (pricingTiersJson: a JSON array of
+        // {id, name, step}); products gains the per-tier price map
+        // (tierPricesJson: a JSON object {tierId: price}). Both start
+        // empty: the resolvers derive the tier list from the legacy
+        // label/step fields and the price map from the four legacy
+        // price columns until real values are stored, so the upgrade
+        // is lossless with no data rewriting here. Synced with the
+        // backend businesses.pricing_tiers_json and
+        // products.tier_prices_json columns.
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE businesses ADD COLUMN pricingTiersJson TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE products ADD COLUMN tierPricesJson TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -318,7 +335,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "hassan_agro_ledger.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                     .build()
                     .also { INSTANCE = it }
             }

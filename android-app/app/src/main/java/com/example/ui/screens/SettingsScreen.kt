@@ -68,7 +68,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -89,6 +91,7 @@ import com.example.data.local.BusinessTypePreset
 import com.example.data.local.CustomizationJson
 import com.example.data.local.PricingMarginRules
 import com.example.data.local.PricingTier
+import com.example.data.local.PricingTierDef
 import com.example.data.local.ServerSyncConfig
 import com.example.data.local.TaxPreset
 import com.example.data.local.ThemeAppearanceMode
@@ -592,9 +595,14 @@ fun SettingsScreen(
                         item {
                             QuickPricingMarginSettingsCard(
                                 business = activeBusiness,
-                                onSaveRules = { updatedRules ->
+                                onSaveRules = { updatedRules, updatedTiers ->
                                     val updated = activeBusiness.copy(
-                                        pricingRulesJson = CustomizationJson.encodePricingRules(updatedRules)
+                                        pricingRulesJson = CustomizationJson.encodePricingRules(updatedRules),
+                                        pricingTiersJson = CustomizationJson.encodePricingTiers(updatedTiers),
+                                        pricingTierLabelsJson = CustomizationJson.encodeTierLabels(
+                                            updatedTiers.filter { PricingTierDef.isLegacyId(it.id) }
+                                                .associate { it.id to it.name }
+                                        )
                                     )
                                     onSaveBusiness(updated, false)
                                 }
@@ -1167,6 +1175,124 @@ private fun CloudSyncTab(
 }
 
 /**
+ * One editable row of the dynamic pricing-tier editor (Round 18).
+ * The id is the tier's stable identity: renaming only changes the
+ * label, so product prices and customer links survive a rename.
+ */
+class TierEditorRow(val id: String, name: String, stepText: String) {
+    var name by mutableStateOf(name)
+    var stepText by mutableStateOf(stepText)
+}
+
+fun tierRowsFrom(tiers: List<PricingTierDef>): SnapshotStateList<TierEditorRow> =
+    mutableStateListOf<TierEditorRow>().apply {
+        tiers.forEach { tier ->
+            add(TierEditorRow(tier.id, tier.name, Formatters.formatDecimal(tier.stepPercent)))
+        }
+    }
+
+fun List<TierEditorRow>.toTierDefs(): List<PricingTierDef> =
+    map { row ->
+        PricingTierDef(
+            id = row.id,
+            name = row.name.trim().ifBlank { "Tier" },
+            stepPercent = row.stepText.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+        )
+    }
+
+/**
+ * The shared dynamic pricing-tier editor used by both Customize
+ * Business surfaces (Round 18): name + step % per row, Up / Down to
+ * reorder, Delete (refused when only one tier remains), and an
+ * Add Tier button. All buttons are text-only, per the app-wide rule.
+ */
+@Composable
+fun PricingTiersEditor(rows: SnapshotStateList<TierEditorRow>) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rows.forEachIndexed { index, row ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = row.name,
+                    onValueChange = { row.name = it },
+                    label = { Text("Tier ${index + 1} Name", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp)
+                        .testTag("tier_name_input_${row.id.lowercase()}")
+                )
+                OutlinedTextField(
+                    value = row.stepText,
+                    onValueChange = { row.stepText = it },
+                    label = { Text("Step %", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier
+                        .width(92.dp)
+                        .height(56.dp)
+                        .testTag("tier_step_input_${row.id.lowercase()}")
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(shape = RoundedCornerShape(12.dp),
+                    onClick = {
+                        if (index > 0) {
+                            val item = rows.removeAt(index)
+                            rows.add(index - 1, item)
+                        }
+                    },
+                    enabled = index > 0,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    Text("Up", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(shape = RoundedCornerShape(12.dp),
+                    onClick = {
+                        if (index < rows.lastIndex) {
+                            val item = rows.removeAt(index)
+                            rows.add(index + 1, item)
+                        }
+                    },
+                    enabled = index < rows.lastIndex,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    Text("Down", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(shape = RoundedCornerShape(12.dp),
+                    onClick = { if (rows.size > 1) rows.removeAt(index) },
+                    enabled = rows.size > 1,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.height(34.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("Delete", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                }
+            }
+        }
+        OutlinedButton(shape = RoundedCornerShape(12.dp),
+            onClick = {
+                rows.add(TierEditorRow(PricingTierDef.newId(), "New Tier", "0"))
+            },
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier
+                .height(36.dp)
+                .testTag("add_tier_button")
+        ) {
+            Text("Add Tier", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+/**
  * Full-screen, non-dismissible Business Customization Studio:
  * - Industry presets (pre-filled, 100% editable)
  * - 6 Material 3 Color Schemes (live theme per business)
@@ -1211,17 +1337,20 @@ fun BusinessProfileEditorSheet(
         mutableStateOf(existing?.paymentMethods() ?: initialPreset.paymentMethods)
     }
 
-    var mrpLabel by remember {
-        mutableStateOf(existing?.tierLabel(PricingTier.MRP) ?: (initialPreset.pricingTierLabels["MRP"] ?: "MRP"))
-    }
-    var distLabel by remember {
-        mutableStateOf(existing?.tierLabel(PricingTier.DISTRIBUTOR) ?: (initialPreset.pricingTierLabels["DISTRIBUTOR"] ?: "Distributor"))
-    }
-    var wholesaleLabel by remember {
-        mutableStateOf(existing?.tierLabel(PricingTier.WHOLESALER) ?: (initialPreset.pricingTierLabels["WHOLESALER"] ?: "Wholesaler"))
-    }
-    var retailLabel by remember {
-        mutableStateOf(existing?.tierLabel(PricingTier.RETAIL) ?: (initialPreset.pricingTierLabels["RETAIL"] ?: "Retail"))
+    // Dynamic pricing tiers (Round 18): the business's tier list -
+    // add, rename, reorder, delete - edited as rows. An existing
+    // business seeds from its resolved list (its current names and
+    // step percentages); a new business seeds from the preset's
+    // labels with the default steps.
+    val tierRows = remember(existing) {
+        val seed = existing?.pricingTiers() ?: PricingTierDef.LEGACY_ORDER.map { id ->
+            PricingTierDef(
+                id = id,
+                name = initialPreset.pricingTierLabels[id] ?: id,
+                stepPercent = PricingTierDef.legacyStepOf(PricingMarginRules(), id)
+            )
+        }
+        tierRowsFrom(seed)
     }
 
     var taxPresets by remember {
@@ -1233,10 +1362,6 @@ fun BusinessProfileEditorSheet(
     val initialRules = remember(existing) { existing?.pricingRules() ?: PricingMarginRules() }
     var defaultMarginMode by remember { mutableStateOf(initialRules.ownerMarginMode) }
     var defaultOwnerMargin by remember { mutableStateOf(Formatters.formatDecimal(initialRules.ownerMarginValue)) }
-    var distMarkupPct by remember { mutableStateOf(Formatters.formatDecimal(initialRules.distributorStep)) }
-    var whlsMarkupPct by remember { mutableStateOf(Formatters.formatDecimal(initialRules.wholesalerStep)) }
-    var retailMarkupPct by remember { mutableStateOf(Formatters.formatDecimal(initialRules.retailStep)) }
-    var mrpMarkupPct by remember { mutableStateOf(Formatters.formatDecimal(initialRules.mrpStep)) }
 
     var pendingPresetApply by remember { mutableStateOf<BusinessTypePreset?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -1252,10 +1377,16 @@ fun BusinessProfileEditorSheet(
         productCategories = preset.productCategories
         expenseCategories = preset.expenseCategories
         paymentMethods = preset.paymentMethods
-        mrpLabel = preset.pricingTierLabels["MRP"] ?: "MRP"
-        distLabel = preset.pricingTierLabels["DISTRIBUTOR"] ?: "Distributor"
-        wholesaleLabel = preset.pricingTierLabels["WHOLESALER"] ?: "Wholesaler"
-        retailLabel = preset.pricingTierLabels["RETAIL"] ?: "Retail"
+        tierRows.clear()
+        tierRows.addAll(
+            PricingTierDef.LEGACY_ORDER.map { id ->
+                TierEditorRow(
+                    id = id,
+                    name = preset.pricingTierLabels[id] ?: id,
+                    stepText = Formatters.formatDecimal(PricingTierDef.legacyStepOf(PricingMarginRules(), id))
+                )
+            }
+        )
         pendingPresetApply = null
     }
 
@@ -1277,19 +1408,19 @@ fun BusinessProfileEditorSheet(
                             .take(3)
                             .ifBlank { "BM" }
                     }
-                    val tierMap = mapOf(
-                        "MRP" to mrpLabel.trim().ifBlank { "MRP" },
-                        "DISTRIBUTOR" to distLabel.trim().ifBlank { "Distributor" },
-                        "WHOLESALER" to wholesaleLabel.trim().ifBlank { "Wholesaler" },
-                        "RETAIL" to retailLabel.trim().ifBlank { "Retail" }
-                    )
+                    val tiers = tierRows.toTierDefs()
+                    // Legacy mirrors: labels and step fields for the
+                    // seeded ids still in the list, so older readers
+                    // never contradict the dynamic list.
+                    val tierMap = tiers.filter { PricingTierDef.isLegacyId(it.id) }
+                        .associate { it.id to it.name }
                     val rules = PricingMarginRules(
                         ownerMarginMode = defaultMarginMode,
                         ownerMarginValue = defaultOwnerMargin.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 5.0,
-                        distributorStep = distMarkupPct.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
-                        wholesalerStep = whlsMarkupPct.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 5.0,
-                        retailStep = retailMarkupPct.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 12.0,
-                        mrpStep = mrpMarkupPct.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 20.0
+                        distributorStep = tiers.firstOrNull { it.id == "DISTRIBUTOR" }?.stepPercent ?: 0.0,
+                        wholesalerStep = tiers.firstOrNull { it.id == "WHOLESALER" }?.stepPercent ?: 5.0,
+                        retailStep = tiers.firstOrNull { it.id == "RETAIL" }?.stepPercent ?: 12.0,
+                        mrpStep = tiers.firstOrNull { it.id == "MRP" }?.stepPercent ?: 20.0
                     )
                     val entity = (existing ?: BusinessEntity(name = name.trim())).copy(
                         name = name.trim(),
@@ -1310,6 +1441,7 @@ fun BusinessProfileEditorSheet(
                         expenseCategoriesJson = CustomizationJson.encodeList(expenseCategories),
                         paymentMethodsJson = CustomizationJson.encodeList(paymentMethods),
                         pricingTierLabelsJson = CustomizationJson.encodeTierLabels(tierMap),
+                        pricingTiersJson = CustomizationJson.encodePricingTiers(tiers),
                         taxPresetsJson = CustomizationJson.encodeTaxPresets(taxPresets),
                         pricingRulesJson = CustomizationJson.encodePricingRules(rules),
                         defaultTaxRate = defaultTax.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
@@ -1601,45 +1733,19 @@ fun BusinessProfileEditorSheet(
             testTagPrefix = "custom_payment_methods"
         )
 
-        // Section 6: Custom Pricing Tier Labels
+        // Section 6: Pricing Tiers (dynamic list, Round 18)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Text(
-            text = "4-Tier Pricing Names",
+            text = "Pricing Tiers",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = mrpLabel,
-                onValueChange = { mrpLabel = it },
-                label = { Text("Tier 1 (MRP)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            OutlinedTextField(
-                value = distLabel,
-                onValueChange = { distLabel = it },
-                label = { Text("Tier 2 (Distributor)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = wholesaleLabel,
-                onValueChange = { wholesaleLabel = it },
-                label = { Text("Tier 3 (Wholesaler)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            OutlinedTextField(
-                value = retailLabel,
-                onValueChange = { retailLabel = it },
-                label = { Text("Tier 4 (Retail)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-        }
+        Text(
+            text = "Add as many tiers as you need, rename them freely, and set each tier's step %. The first tier is the default POS tier. Deleting a tier moves its customers to the first tier and removes that tier's prices from products.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        PricingTiersEditor(rows = tierRows)
 
         // Section 7: Saved Tax Presets (used in Stock Pricing Calculator & POS Checkout)
         var editingTaxIndex by remember { mutableIntStateOf(-1) }
@@ -1782,7 +1888,7 @@ fun BusinessProfileEditorSheet(
             color = MaterialTheme.colorScheme.primary
         )
         Text(
-            text = "Pre-fills owner profit & suggested 4-tier selling prices whenever you add new products.",
+            text = "Pre-fills owner profit & suggested tier selling prices whenever you add new products. Each tier's step % is set in the Pricing Tiers list above.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -1815,43 +1921,6 @@ fun BusinessProfileEditorSheet(
                 modifier = Modifier.weight(1f).height(56.dp)
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = distMarkupPct,
-                onValueChange = { distMarkupPct = it },
-                label = { Text("$distLabel +%", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            OutlinedTextField(
-                value = whlsMarkupPct,
-                onValueChange = { whlsMarkupPct = it },
-                label = { Text("$wholesaleLabel +%", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = retailMarkupPct,
-                onValueChange = { retailMarkupPct = it },
-                label = { Text("$retailLabel +%", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            OutlinedTextField(
-                value = mrpMarkupPct,
-                onValueChange = { mrpMarkupPct = it },
-                label = { Text("$mrpLabel +%", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
         if (errorMsg != null) {
             Text(errorMsg!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
@@ -1862,7 +1931,7 @@ fun BusinessProfileEditorSheet(
 @Composable
 private fun QuickPricingMarginSettingsCard(
     business: BusinessEntity,
-    onSaveRules: (PricingMarginRules) -> Unit
+    onSaveRules: (PricingMarginRules, List<PricingTierDef>) -> Unit
 ) {
     val savedRules = remember(business.id, business.pricingRulesJson) { business.pricingRules() }
     val currency = business.resolvedCurrency()
@@ -1872,26 +1941,20 @@ private fun QuickPricingMarginSettingsCard(
     var ownerMargin by remember(business.id, business.pricingRulesJson) {
         mutableStateOf(Formatters.formatDecimal(savedRules.ownerMarginValue))
     }
-    var distStep by remember(business.id, business.pricingRulesJson) {
-        mutableStateOf(Formatters.formatDecimal(savedRules.distributorStep))
-    }
-    var whlsStep by remember(business.id, business.pricingRulesJson) {
-        mutableStateOf(Formatters.formatDecimal(savedRules.wholesalerStep))
-    }
-    var retailStep by remember(business.id, business.pricingRulesJson) {
-        mutableStateOf(Formatters.formatDecimal(savedRules.retailStep))
-    }
-    var mrpStep by remember(business.id, business.pricingRulesJson) {
-        mutableStateOf(Formatters.formatDecimal(savedRules.mrpStep))
+    // The business's dynamic pricing tiers (Round 18), edited with
+    // the same shared editor as the full Customize Business sheet.
+    val tierRows = remember(business.id, business.pricingTiersJson) {
+        tierRowsFrom(business.pricingTiers())
     }
 
+    val previewTiers = tierRows.toTierDefs()
     val previewRules = PricingMarginRules(
         ownerMarginMode = marginMode,
         ownerMarginValue = ownerMargin.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
-        distributorStep = distStep.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
-        wholesalerStep = whlsStep.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
-        retailStep = retailStep.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
-        mrpStep = mrpStep.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
+        distributorStep = previewTiers.firstOrNull { it.id == "DISTRIBUTOR" }?.stepPercent ?: 0.0,
+        wholesalerStep = previewTiers.firstOrNull { it.id == "WHOLESALER" }?.stepPercent ?: 0.0,
+        retailStep = previewTiers.firstOrNull { it.id == "RETAIL" }?.stepPercent ?: 0.0,
+        mrpStep = previewTiers.firstOrNull { it.id == "MRP" }?.stepPercent ?: 0.0
     )
 
     Surface(shadowElevation = 1.5.dp, 
@@ -1927,7 +1990,12 @@ private fun QuickPricingMarginSettingsCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Base: ${Formatters.formatDecimal(savedRules.ownerMarginValue)}${if (savedRules.ownerMarginMode == "FLAT") " $currency" else "%"} • Dist +${Formatters.formatDecimal(savedRules.distributorStep)}% • Whls +${Formatters.formatDecimal(savedRules.wholesalerStep)}% • Retail +${Formatters.formatDecimal(savedRules.retailStep)}% • MRP +${Formatters.formatDecimal(savedRules.mrpStep)}%",
+                            text = buildString {
+                                append("Base: ${Formatters.formatDecimal(savedRules.ownerMarginValue)}${if (savedRules.ownerMarginMode == "FLAT") " $currency" else "%"}")
+                                business.pricingTiers().forEach { tier ->
+                                    append(" • ${tier.name} +${Formatters.formatDecimal(tier.stepPercent)}%")
+                                }
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -1981,62 +2049,44 @@ private fun QuickPricingMarginSettingsCard(
                                 .testTag("settings_quick_margin_input")
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = distStep,
-                            onValueChange = { distStep = it },
-                            label = { Text("${business.tierLabel(PricingTier.DISTRIBUTOR)} +%", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = whlsStep,
-                            onValueChange = { whlsStep = it },
-                            label = { Text("${business.tierLabel(PricingTier.WHOLESALER)} +%", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = retailStep,
-                            onValueChange = { retailStep = it },
-                            label = { Text("${business.tierLabel(PricingTier.RETAIL)} +%", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = mrpStep,
-                            onValueChange = { mrpStep = it },
-                            label = { Text("${business.tierLabel(PricingTier.MRP)} +%", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    Text(
+                        text = "Pricing Tiers",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Add, rename, reorder or delete tiers. The first tier is the default POS tier. Deleting a tier moves its customers to the first tier and removes that tier's prices from products.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    PricingTiersEditor(rows = tierRows)
 
-                    val sample = com.example.data.local.calculateSuggestedTierPrices(
+                    val sample = com.example.data.local.calculateSuggestedTierPricesDynamic(
                         purchasePrice = 1000.0,
                         taxRatePercent = 0.0,
                         taxIncludedInCost = true,
                         marginMode = previewRules.ownerMarginMode,
                         marginValue = previewRules.ownerMarginValue,
-                        rules = previewRules
+                        tiers = previewTiers
                     )
                     // Preview line: flat text on the card itself, no tinted
                     // inner box (no box-in-box anywhere in the app).
                     Text(
-                        text = "Preview on Cost 1,000 → ${business.tierLabel(PricingTier.DISTRIBUTOR)}: ${Formatters.formatWhole(sample.distributorPrice)} • ${business.tierLabel(PricingTier.WHOLESALER)}: ${Formatters.formatWhole(sample.wholesalerPrice)} • ${business.tierLabel(PricingTier.RETAIL)}: ${Formatters.formatWhole(sample.retailPrice)} • ${business.tierLabel(PricingTier.MRP)}: ${Formatters.formatWhole(sample.mrpPrice)}",
+                        text = buildString {
+                            append("Preview on Cost 1,000 → ")
+                            append(
+                                previewTiers.joinToString(" • ") { tier ->
+                                    "${tier.name}: ${Formatters.formatWhole(sample.prices[tier.id] ?: 0.0)}"
+                                }
+                            )
+                        },
                         style = MonoCodeSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Button(shape = RoundedCornerShape(12.dp), 
+                    Button(shape = RoundedCornerShape(12.dp),
                         onClick = {
-                            onSaveRules(previewRules)
+                            onSaveRules(previewRules, previewTiers)
                             expanded = false
                         },
                         modifier = Modifier

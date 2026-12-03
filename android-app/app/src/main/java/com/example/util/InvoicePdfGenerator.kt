@@ -16,7 +16,6 @@ import com.example.data.local.BusinessEntity
 import com.example.data.local.ExpenseEntity
 import com.example.data.local.InvoicePaymentStatus
 import com.example.data.local.InvoiceWithItems
-import com.example.data.local.PricingTier
 import com.example.ui.theme.AppThemeOption
 import java.io.File
 import java.io.FileOutputStream
@@ -561,11 +560,10 @@ object InvoicePdfGenerator {
 
         val rightLabelPaint = Paint(labelPaint).apply { textAlign = Paint.Align.RIGHT }
         canvas.drawText("PAYMENT & STAFF", contentRight - 10f, y + 13f, rightLabelPaint)
-        val tier = PricingTier.fromName(invoice.pricingTier)
         val payStaffLine = buildString {
             append(invoice.paymentMethod.take(14))
             append(" · ")
-            append(business.tierLabel(tier).take(10))
+            append(business.tierLabelForId(invoice.pricingTier).take(10))
             if (invoice.performedByName.isNotBlank()) append(" · ${invoice.performedByName.take(14)}")
         }
         canvas.drawText(payStaffLine, contentRight - 10f, y + 26.5f, rightBodyPaint)

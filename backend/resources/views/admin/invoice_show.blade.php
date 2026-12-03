@@ -187,7 +187,7 @@
             </div>
             <div style="text-align:right;">
                 <div style="color:#64748b; text-transform:uppercase; font-size:9.5px; font-weight:700; letter-spacing:0.4px;">Payment &amp; Staff</div>
-                <div style="color:#0f172a;">{{ $invoice->payment_method }} · {{ $invoice->pricing_tier }}@if(!empty($invoice->performed_by_name)) · <strong>{{ $invoice->performed_by_name }}</strong>@endif</div>
+                <div style="color:#0f172a;">{{ $invoice->payment_method }} · {{ \App\Services\PricingTierService::tierName(\App\Services\PricingTierService::resolveTiers($business ?? null), (string) ($invoice->pricing_tier ?? '')) }}@if(!empty($invoice->performed_by_name)) · <strong>{{ $invoice->performed_by_name }}</strong>@endif</div>
             </div>
         </div>
 

@@ -54,7 +54,7 @@
                             </div>
                         </td>
                         <td><span class="badge badge-gray">{{ $bizMap[$c->business_id]->name ?? '—' }}</span></td>
-                        <td><span class="badge badge-blue">{{ $c->pricing_tier }}</span></td>
+                        <td><span class="badge badge-blue">{{ \App\Services\PricingTierService::tierName(\App\Services\PricingTierService::resolveTiers($bizMap[$c->business_id] ?? null), (string) ($c->pricing_tier ?? '')) }}</span></td>
                         <td class="num" style="text-align:right;">Rs. {{ number_format($c->total_billed, 0) }}</td>
                         <td class="num" style="text-align:right;">
                             @if($c->outstanding_balance > 0)
@@ -119,12 +119,10 @@
                 </div>
                 <div class="field">
                     <label>Preferred Pricing Tier</label>
-                    <select name="pricing_tier" id="cust_tier">
-                        <option value="RETAIL">Retail</option>
-                        <option value="WHOLESALER">Wholesaler</option>
-                        <option value="DISTRIBUTOR">Distributor</option>
-                        <option value="MRP">MRP</option>
-                    </select>
+                    {{-- Options are the selected business's dynamic tier
+                         list, rebuilt by JS whenever the business
+                         changes (Round 18). --}}
+                    <select name="pricing_tier" id="cust_tier"></select>
                 </div>
                 <div class="field">
                     <label>Opening Udhaar / Balance</label>
@@ -153,9 +151,37 @@
 @endsection
 
 @push('scripts')
+@php
+    $custBizTiers = [];
+    foreach ($businesses as $b) {
+        $custBizTiers[$b->id] = \App\Services\PricingTierService::resolveTiers($b);
+    }
+@endphp
 <script>
 const custStoreUrl = "{{ route('admin.customers.store') }}";
 const custBaseUrl = "{{ url('/admin/customers') }}";
+const custBizTiers = @json($custBizTiers);
+
+function rebuildCustomerTierOptions(selectedTierId) {
+    const bizId = document.getElementById('cust_biz').value;
+    const tiers = custBizTiers[bizId] || [];
+    const sel = document.getElementById('cust_tier');
+    sel.innerHTML = '';
+    tiers.forEach(function (t) {
+        const opt = document.createElement('option');
+        opt.value = t.id;
+        opt.textContent = t.name;
+        sel.appendChild(opt);
+    });
+    if (selectedTierId && tiers.some(function (t) { return t.id === selectedTierId; })) {
+        sel.value = selectedTierId;
+    } else if (tiers.length) {
+        sel.value = tiers[0].id;
+    }
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+document.getElementById('cust_biz')?.addEventListener('change', function () { rebuildCustomerTierOptions(); });
 
 function openCustomerModal(c = null) {
     const form = document.getElementById('customerForm');
@@ -168,7 +194,7 @@ function openCustomerModal(c = null) {
         document.getElementById('cust_name').value = c.name || '';
         document.getElementById('cust_phone').value = c.phone || '';
         document.getElementById('cust_email').value = c.email || '';
-        document.getElementById('cust_tier').value = c.pricing_tier || 'RETAIL';
+        rebuildCustomerTierOptions(c.pricing_tier || '');
         document.getElementById('cust_opening').value = c.opening_balance ?? 0;
         document.getElementById('cust_limit').value = c.credit_limit ?? 0;
         document.getElementById('cust_addr').value = c.address || '';
@@ -178,8 +204,11 @@ function openCustomerModal(c = null) {
         form.action = custStoreUrl;
         method.value = 'POST';
         form.reset();
+        rebuildCustomerTierOptions();
     }
     openModal('customerModal');
 }
+
+document.addEventListener('DOMContentLoaded', function () { rebuildCustomerTierOptions(); });
 </script>
 @endpush

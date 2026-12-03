@@ -100,6 +100,12 @@ data class BusinessEntity(
     val pricingTierLabelsJson: String = "",
     val taxPresetsJson: String = "",
     val pricingRulesJson: String = "",
+    // Dynamic pricing tiers (Round 18): the business's own tier list
+    // as a JSON array of {id, name, step}. Empty means "not stored
+    // yet" - pricingTiers() then derives the list from the legacy
+    // label/step fields above, so pre-Round-18 data resolves exactly
+    // as it always did.
+    val pricingTiersJson: String = "",
     val defaultTaxRate: Double = 0.0,
     val invoiceFooter: String = "Thank you for your business!",
     val logoFilePath: String? = null,
@@ -130,6 +136,50 @@ data class BusinessEntity(
         )
         return map[tier.name] ?: tier.label
     }
+
+    /**
+     * The business's dynamic pricing tier list (Round 18): the stored
+     * list when present, otherwise derived from the legacy tier
+     * labels and pricing-rule steps in the historical order (Retail,
+     * Wholesaler, Distributor, MRP), so an un-migrated business
+     * resolves to exactly the four tiers it has always had, with its
+     * own custom names and step percentages.
+     */
+    fun pricingTiers(): List<PricingTierDef> {
+        val stored = CustomizationJson.decodePricingTiers(pricingTiersJson)
+        if (stored.isNotEmpty()) return stored
+        val rules = pricingRules()
+        return PricingTierDef.LEGACY_ORDER.map { id ->
+            PricingTierDef(
+                id = id,
+                name = tierLabel(PricingTier.fromName(id)),
+                stepPercent = PricingTierDef.legacyStepOf(rules, id)
+            )
+        }
+    }
+
+    /** Display name for any tier id; unknown ids fall back gracefully. */
+    fun tierLabelForId(tierId: String): String {
+        val needle = tierId.trim().uppercase()
+        pricingTiers().firstOrNull { it.id == needle }?.let { return it.name }
+        // A tier deleted after the fact (or a legacy value on an old
+        // record): the legacy label, then the raw id.
+        return tierLabel(PricingTier.fromName(needle))
+    }
+
+    /**
+     * The id a stored tier reference resolves to inside this
+     * business's list: itself when present, otherwise the FIRST tier
+     * (the POS fallback tier).
+     */
+    fun resolveTierId(tierId: String): String {
+        val tiers = pricingTiers()
+        val needle = tierId.trim().uppercase()
+        return tiers.firstOrNull { it.id == needle }?.id ?: (tiers.firstOrNull()?.id ?: PricingTier.RETAIL.name)
+    }
+
+    /** The POS fallback tier: the first tier of the list. */
+    fun defaultTierId(): String = pricingTiers().firstOrNull()?.id ?: PricingTier.RETAIL.name
 
     fun taxPresets(): List<TaxPreset> = CustomizationJson.decodeTaxPresets(taxPresetsJson)
 
@@ -192,6 +242,12 @@ data class ProductEntity(
     val distributorPrice: Double = 0.0,
     val wholesalerPrice: Double = 0.0,
     val retailPrice: Double = 0.0,
+    // Dynamic tier prices (Round 18): JSON object {tierId: price}
+    // holding this product's price for every tier of its business.
+    // The four columns above stay mirrored for the legacy tier ids
+    // on every save. Empty means "not stored yet" - tierPricesMap()
+    // then serves the legacy columns, so old data resolves exactly.
+    val tierPricesJson: String = "",
     val performedById: String = "",
     val performedByName: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
@@ -208,6 +264,40 @@ data class ProductEntity(
         PricingTier.DISTRIBUTOR -> distributorPrice
         PricingTier.WHOLESALER -> wholesalerPrice
         PricingTier.RETAIL -> retailPrice
+    }
+
+    /** The four legacy price columns as a tier-id keyed map. */
+    fun legacyTierPricesMap(): Map<String, Double> = mapOf(
+        "MRP" to mrpPrice,
+        "DISTRIBUTOR" to distributorPrice,
+        "WHOLESALER" to wholesalerPrice,
+        "RETAIL" to retailPrice
+    )
+
+    /**
+     * Effective per-tier prices: the stored dynamic map merged over
+     * the legacy columns (stored values win; the legacy columns fill
+     * any legacy tier the map does not carry).
+     */
+    fun tierPricesMap(): Map<String, Double> {
+        val stored = CustomizationJson.decodeTierPrices(tierPricesJson)
+        if (stored.isEmpty()) return legacyTierPricesMap()
+        return legacyTierPricesMap() + stored
+    }
+
+    /**
+     * The price this product sells at for a tier id: its mapped
+     * price, falling back to the first tier's mapped price, then to
+     * the legacy retail column (the historical default).
+     */
+    fun priceForTierId(tierId: String, tiers: List<PricingTierDef>): Double {
+        val map = tierPricesMap()
+        map[tierId.trim().uppercase()]?.let { return it }
+        val firstId = tiers.firstOrNull()?.id
+        if (firstId != null) {
+            map[firstId]?.let { return it }
+        }
+        return retailPrice
     }
 }
 

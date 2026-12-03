@@ -300,6 +300,22 @@ class AuthController extends Controller
                 'is_deleted' => false,
             ];
 
+            if (\Illuminate\Support\Facades\Schema::hasColumn('businesses', 'pricing_tiers_json')) {
+                // Dynamic pricing tiers (Round 18): seed the new
+                // business with the preset's four tiers and the
+                // default step percentages, in historical order.
+                $seedLabels = $preset['pricing_tier_labels'] ?? ['MRP' => 'MRP', 'DISTRIBUTOR' => 'Distributor', 'WHOLESALER' => 'Wholesaler', 'RETAIL' => 'Retail'];
+                $seedTiers = [];
+                foreach (\App\Services\PricingTierService::LEGACY_ORDER as $tierId) {
+                    $seedTiers[] = [
+                        'id' => $tierId,
+                        'name' => (string) ($seedLabels[$tierId] ?? \App\Services\PricingTierService::DEFAULT_LABELS[$tierId] ?? $tierId),
+                        'step' => \App\Services\PricingTierService::DEFAULT_STEPS[$tierId] ?? 0.0,
+                    ];
+                }
+                $bizData['pricing_tiers_json'] = \App\Services\PricingTierService::encodeTierList($seedTiers);
+            }
+
             if ($existingBusiness) {
                 DB::table('businesses')->where('id', $businessId)->update($bizData);
             } else {

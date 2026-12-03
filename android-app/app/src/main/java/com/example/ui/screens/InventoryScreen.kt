@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,7 +63,7 @@ import com.example.R
 import com.example.data.local.BusinessEntity
 import com.example.data.local.ExpiryStatus
 import com.example.data.local.PaymentMethod
-import com.example.data.local.PricingTier
+import com.example.data.local.CustomizationJson
 import com.example.data.local.ProductEntity
 import com.example.data.local.StockReturnEntity
 import com.example.data.local.StockReturnSettlementMode
@@ -71,7 +72,8 @@ import com.example.data.local.VendorEntity
 import com.example.data.local.VendorLedgerMath
 import com.example.data.local.VendorPurchaseSettlementMode
 import com.example.data.local.VendorTransactionEntity
-import com.example.data.local.calculateSuggestedTierPrices
+import com.example.data.local.calculateSuggestedTierPricesDynamic
+import com.example.data.local.resolveTierFormPrices
 import com.example.ui.components.AgriFilterChip
 import com.example.ui.components.AppConfirmDeleteDialog
 import com.example.ui.components.AppDatePickerDialog
@@ -638,15 +640,20 @@ private fun ProductStockCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(8.dp))
 
-            // 4-Tier Pricing Strip using this business's custom tier labels
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                TierPricePill(business.tierLabel(PricingTier.MRP), product.mrpPrice, currency, Modifier.weight(1f))
-                TierPricePill(business.tierLabel(PricingTier.DISTRIBUTOR), product.distributorPrice, currency, Modifier.weight(1f))
-                TierPricePill(business.tierLabel(PricingTier.WHOLESALER), product.wholesalerPrice, currency, Modifier.weight(1f))
-                TierPricePill(business.tierLabel(PricingTier.RETAIL), product.retailPrice, currency, Modifier.weight(1f))
+            // Tier pricing strip: one pill per tier in the
+            // business's dynamic tier list (Round 18), rows of 4.
+            val cardTiers = business.pricingTiers()
+            cardTiers.chunked(4).forEach { rowTiers ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    rowTiers.forEach { tier ->
+                        TierPricePill(tier.name, product.priceForTierId(tier.id, cardTiers), currency, Modifier.weight(1f))
+                    }
+                    repeat(4 - rowTiers.size) { Spacer(Modifier.weight(1f)) }
+                }
+                Spacer(Modifier.height(6.dp))
             }
 
             Spacer(Modifier.height(8.dp))
@@ -782,10 +789,27 @@ private fun ProductEditorDialog(
     var purchasePrice by remember { mutableStateOf(existing?.purchasePrice?.takeIf { it > 0 }?.let { Formatters.formatWholePlain(it) } ?: "") }
     var recordStockPurchaseExpense by remember(existing?.id) { mutableStateOf(existing == null) }
     var purchasePaymentMethod by remember { mutableStateOf(paymentMethods.firstOrNull() ?: PaymentMethod.CASH.label) }
-    var mrpPrice by remember { mutableStateOf(existing?.mrpPrice?.takeIf { it > 0 }?.let { Formatters.formatWholePlain(it) } ?: "") }
-    var distPrice by remember { mutableStateOf(existing?.distributorPrice?.takeIf { it > 0 }?.let { Formatters.formatWholePlain(it) } ?: "") }
-    var whlsPrice by remember { mutableStateOf(existing?.wholesalerPrice?.takeIf { it > 0 }?.let { Formatters.formatWholePlain(it) } ?: "") }
-    var retailPrice by remember { mutableStateOf(existing?.retailPrice?.takeIf { it > 0 }?.let { Formatters.formatWholePlain(it) } ?: "") }
+    // Per-tier selling prices (Round 18): one editable field per
+    // tier in the business's dynamic tier list, keyed by the tier's
+    // stable id, initialized from the product's effective price map.
+    val formTiers = remember(business.id, business.pricingTiersJson) { business.pricingTiers() }
+    val tierPriceTexts = remember(existing?.id, business.id) {
+        mutableStateMapOf<String, String>().apply {
+            val map = existing?.tierPricesMap().orEmpty()
+            formTiers.forEach { tier ->
+                val v = map[tier.id] ?: 0.0
+                put(tier.id, if (v > 0.0) Formatters.formatWholePlain(v) else "")
+            }
+        }
+    }
+    val manualTiers = remember(existing?.id, business.id) {
+        mutableStateMapOf<String, Boolean>().apply {
+            val map = existing?.tierPricesMap().orEmpty()
+            formTiers.forEach { tier ->
+                put(tier.id, existing != null && (map[tier.id] ?: 0.0) > 0.0)
+            }
+        }
+    }
 
     // Smart Pricing Calculator state (Settings Profit Margin -> Auto-populated 4 tiers).
     // Tax is NOT part of price building: it is applied exactly once, at POS
@@ -796,18 +820,13 @@ private fun ProductEditorDialog(
     var ownerMarginText by remember(existing?.id, business.id, business.pricingRulesJson) {
         mutableStateOf(Formatters.formatDecimal(pricingRules.ownerMarginValue))
     }
-    var manualMrp by remember(existing?.id) { mutableStateOf(existing != null && existing.mrpPrice > 0.0) }
-    var manualDist by remember(existing?.id) { mutableStateOf(existing != null && existing.distributorPrice > 0.0) }
-    var manualWhls by remember(existing?.id) { mutableStateOf(existing != null && existing.wholesalerPrice > 0.0) }
-    var manualRetail by remember(existing?.id) { mutableStateOf(existing != null && existing.retailPrice > 0.0) }
-
     var showDatePicker by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
-    fun computeLiveSuggestion(): com.example.data.local.SuggestedTierPrices {
+    fun computeLiveSuggestion(): com.example.data.local.DynamicSuggestedPrices {
         val rawCost = purchasePrice.toDoubleOrNull() ?: 0.0
         val marginVal = ownerMarginText.toDoubleOrNull() ?: 0.0
-        return calculateSuggestedTierPrices(
+        return calculateSuggestedTierPricesDynamic(
             purchasePrice = rawCost,
             // Always zero: the sales tax is charged once at checkout from
             // Tax Settings, never grossed into the product's tier prices.
@@ -817,34 +836,21 @@ private fun ProductEditorDialog(
             taxIncludedInCost = true,
             marginMode = marginMode,
             marginValue = marginVal,
-            rules = pricingRules
+            tiers = formTiers
         )
     }
 
     fun applyAutoSuggestions(forceAll: Boolean = false) {
         val suggested = computeLiveSuggestion()
-        if (suggested.landedCost <= 0.0) {
-            if (forceAll || !manualMrp) mrpPrice = ""
-            if (forceAll || !manualDist) distPrice = ""
-            if (forceAll || !manualWhls) whlsPrice = ""
-            if (forceAll || !manualRetail) retailPrice = ""
-            return
-        }
-        if (forceAll || !manualMrp) {
-            mrpPrice = Formatters.formatWholePlain(suggested.mrpPrice)
-            if (forceAll) manualMrp = false
-        }
-        if (forceAll || !manualDist) {
-            distPrice = Formatters.formatWholePlain(suggested.distributorPrice)
-            if (forceAll) manualDist = false
-        }
-        if (forceAll || !manualWhls) {
-            whlsPrice = Formatters.formatWholePlain(suggested.wholesalerPrice)
-            if (forceAll) manualWhls = false
-        }
-        if (forceAll || !manualRetail) {
-            retailPrice = Formatters.formatWholePlain(suggested.retailPrice)
-            if (forceAll) manualRetail = false
+        formTiers.forEach { tier ->
+            if (forceAll || manualTiers[tier.id] != true) {
+                tierPriceTexts[tier.id] = if (suggested.landedCost > 0.0) {
+                    Formatters.formatWholePlain(suggested.prices[tier.id] ?: 0.0)
+                } else {
+                    ""
+                }
+                if (forceAll) manualTiers[tier.id] = false
+            }
         }
     }
 
@@ -894,10 +900,15 @@ private fun ProductEditorDialog(
                     stockQty = stockQty.toIntOrNull() ?: 0,
                     lowStockThreshold = lowStock.toIntOrNull() ?: 10,
                     purchasePrice = purchasePrice.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
-                    mrpPrice = mrpPrice.toDoubleOrNull() ?: 0.0,
-                    distributorPrice = distPrice.toDoubleOrNull() ?: 0.0,
-                    wholesalerPrice = whlsPrice.toDoubleOrNull() ?: 0.0,
-                    retailPrice = retailPrice.toDoubleOrNull() ?: 0.0,
+                    tierPricesJson = CustomizationJson.encodeTierPrices(
+                        formTiers.associate { tier ->
+                            tier.id to (tierPriceTexts[tier.id]?.toDoubleOrNull() ?: 0.0)
+                        }
+                    ),
+                    mrpPrice = tierPriceTexts["MRP"]?.toDoubleOrNull() ?: 0.0,
+                    distributorPrice = tierPriceTexts["DISTRIBUTOR"]?.toDoubleOrNull() ?: 0.0,
+                    wholesalerPrice = tierPriceTexts["WHOLESALER"]?.toDoubleOrNull() ?: 0.0,
+                    retailPrice = tierPriceTexts["RETAIL"]?.toDoubleOrNull() ?: 0.0,
                     isDraft = true
                 )
             }
@@ -921,18 +932,18 @@ private fun ProductEditorDialog(
                     }
                     val cost = purchasePrice.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0
                     val suggested = computeLiveSuggestion()
-                    val mrp = mrpPrice.toDoubleOrNull()?.takeIf { it > 0.0 }
-                        ?: suggested.mrpPrice.takeIf { cost > 0.0 }
-                        ?: 0.0
-                    val retail = retailPrice.toDoubleOrNull()?.takeIf { it > 0.0 }
-                        ?: suggested.retailPrice.takeIf { cost > 0.0 }
-                        ?: mrp
-                    val whls = whlsPrice.toDoubleOrNull()?.takeIf { it > 0.0 }
-                        ?: suggested.wholesalerPrice.takeIf { cost > 0.0 }
-                        ?: retail
-                    val dist = distPrice.toDoubleOrNull()?.takeIf { it > 0.0 }
-                        ?: suggested.distributorPrice.takeIf { cost > 0.0 }
-                        ?: whls
+                    // Per-tier fallback chain (Round 18): typed value,
+                    // else the calculator suggestion, else the previous
+                    // tier's resolved price - the generalized form of
+                    // the old fixed 4-tier chain.
+                    val typedPrices = formTiers.associate { tier ->
+                        tier.id to (tierPriceTexts[tier.id]?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.0)
+                    }
+                    val resolvedPrices = resolveTierFormPrices(
+                        typed = typedPrices,
+                        suggested = if (cost > 0.0) suggested.prices else emptyMap(),
+                        tiers = formTiers
+                    )
                     val entity = (existing ?: ProductEntity(
                         businessId = business.id,
                         name = name.trim(),
@@ -953,10 +964,11 @@ private fun ProductEditorDialog(
                         stockQty = stockQty.toIntOrNull() ?: 0,
                         lowStockThreshold = lowStock.toIntOrNull() ?: 10,
                         purchasePrice = cost,
-                        mrpPrice = mrp,
-                        distributorPrice = dist,
-                        wholesalerPrice = whls,
-                        retailPrice = retail
+                        tierPricesJson = CustomizationJson.encodeTierPrices(resolvedPrices),
+                        mrpPrice = resolvedPrices["MRP"] ?: 0.0,
+                        distributorPrice = resolvedPrices["DISTRIBUTOR"] ?: 0.0,
+                        wholesalerPrice = resolvedPrices["WHOLESALER"] ?: 0.0,
+                        retailPrice = resolvedPrices["RETAIL"] ?: 0.0
                     )
                     val resolvedSettlement = if (selectedVendorId.isNotBlank()) vendorSettlementMode
                     else VendorPurchaseSettlementMode.NONE
@@ -1334,7 +1346,7 @@ private fun ProductEditorDialog(
                     }
                 } else {
                     Text(
-                        text = "Enter Purchase Cost to auto-fill all 4 tiers using your Settings margin (${Formatters.formatDecimal(pricingRules.ownerMarginValue)}${if (pricingRules.ownerMarginMode == "FLAT") " $currency" else "%"}).",
+                        text = "Enter Purchase Cost to auto-fill all tier prices using your Settings margin (${Formatters.formatDecimal(pricingRules.ownerMarginValue)}${if (pricingRules.ownerMarginMode == "FLAT") " $currency" else "%"}).",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1348,86 +1360,36 @@ private fun ProductEditorDialog(
             color = MaterialTheme.colorScheme.primary
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = mrpPrice,
-                onValueChange = {
-                    mrpPrice = it
-                    manualMrp = it.isNotBlank()
-                },
-                label = { Text(business.tierLabel(PricingTier.MRP), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                supportingText = {
-                    Text(
-                        if (manualMrp) "Custom" else "Auto (+${Formatters.formatDecimal(pricingRules.mrpStep)}%)",
-                        maxLines = 1
+        // One editable price field per tier in the business's
+        // dynamic tier list (Round 18), two per row.
+        formTiers.chunked(2).forEach { rowTiers ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                rowTiers.forEach { tier ->
+                    OutlinedTextField(
+                        value = tierPriceTexts[tier.id] ?: "",
+                        onValueChange = {
+                            tierPriceTexts[tier.id] = it
+                            manualTiers[tier.id] = it.isNotBlank()
+                        },
+                        label = { Text(tier.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingText = {
+                            Text(
+                                if (manualTiers[tier.id] == true) "Custom"
+                                else "Auto (+${Formatters.formatDecimal(tier.stepPercent)}%)",
+                                maxLines = 1
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("price_${tier.id.lowercase()}_input")
                     )
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("price_mrp_input")
-            )
-            OutlinedTextField(
-                value = distPrice,
-                onValueChange = {
-                    distPrice = it
-                    manualDist = it.isNotBlank()
-                },
-                label = { Text(business.tierLabel(PricingTier.DISTRIBUTOR), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                supportingText = {
-                    Text(
-                        if (manualDist) "Custom" else "Auto (+${Formatters.formatDecimal(pricingRules.distributorStep)}%)",
-                        maxLines = 1
-                    )
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("price_distributor_input")
-            )
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = whlsPrice,
-                onValueChange = {
-                    whlsPrice = it
-                    manualWhls = it.isNotBlank()
-                },
-                label = { Text(business.tierLabel(PricingTier.WHOLESALER), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                supportingText = {
-                    Text(
-                        if (manualWhls) "Custom" else "Auto (+${Formatters.formatDecimal(pricingRules.wholesalerStep)}%)",
-                        maxLines = 1
-                    )
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("price_wholesaler_input")
-            )
-            OutlinedTextField(
-                value = retailPrice,
-                onValueChange = {
-                    retailPrice = it
-                    manualRetail = it.isNotBlank()
-                },
-                label = { Text(business.tierLabel(PricingTier.RETAIL), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                supportingText = {
-                    Text(
-                        if (manualRetail) "Custom" else "Auto (+${Formatters.formatDecimal(pricingRules.retailStep)}%)",
-                        maxLines = 1
-                    )
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("price_retail_input")
-            )
+                }
+                if (rowTiers.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
         }
 
         if (validationError != null) {

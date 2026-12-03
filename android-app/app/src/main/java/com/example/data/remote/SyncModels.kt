@@ -1,6 +1,7 @@
 package com.example.data.remote
 
 import com.example.data.local.BusinessEntity
+import com.example.data.local.CustomizationJson
 import com.example.data.local.CustomerEntity
 import com.example.data.local.ExpenseEntity
 import com.example.data.local.InvoiceEntity
@@ -199,6 +200,7 @@ data class BusinessDto(
     val pricingTierLabelsJson: String = "",
     val taxPresetsJson: String = "",
     val pricingRulesJson: String = "",
+    val pricingTiersJson: String = "",
     val defaultTaxRate: Double = 0.0,
     val invoiceFooter: String = "",
     val createdAt: Long = 0L,
@@ -247,6 +249,7 @@ data class ProductDto(
     val distributorPrice: Double = 0.0,
     val wholesalerPrice: Double = 0.0,
     val retailPrice: Double = 0.0,
+    val tierPricesJson: String = "",
     val performedById: String = "",
     val performedByName: String = "",
     val updatedAt: Long = 0L,
@@ -491,6 +494,11 @@ fun BusinessEntity.toDto() = BusinessDto(
     pricingTierLabelsJson = pricingTierLabelsJson,
     taxPresetsJson = taxPresetsJson,
     pricingRulesJson = pricingRulesJson,
+    // Push the RESOLVED tier list, not the raw stored string: a
+    // business whose list was never stored locally (derived from the
+    // legacy fields) syncs its derived list up, so the server and
+    // the panel see the same list the app shows (Round 18).
+    pricingTiersJson = CustomizationJson.encodePricingTiers(pricingTiers()),
     defaultTaxRate = defaultTaxRate,
     invoiceFooter = invoiceFooter,
     createdAt = createdAt,
@@ -520,6 +528,7 @@ fun BusinessDto.toEntity(existingLogoPath: String? = null) = BusinessEntity(
     pricingTierLabelsJson = pricingTierLabelsJson,
     taxPresetsJson = taxPresetsJson,
     pricingRulesJson = pricingRulesJson,
+    pricingTiersJson = pricingTiersJson,
     defaultTaxRate = defaultTaxRate,
     invoiceFooter = invoiceFooter,
     logoFilePath = existingLogoPath,
@@ -587,6 +596,10 @@ fun ProductEntity.toDto() = ProductDto(
     distributorPrice = distributorPrice,
     wholesalerPrice = wholesalerPrice,
     retailPrice = retailPrice,
+    // Push the EFFECTIVE price map (stored map merged over the
+    // legacy columns), so the server always receives a full map
+    // even for a product whose map was never stored locally.
+    tierPricesJson = CustomizationJson.encodeTierPrices(tierPricesMap()),
     performedById = performedById,
     performedByName = performedByName,
     updatedAt = updatedAt,
@@ -615,6 +628,7 @@ fun ProductDto.toEntity() = ProductEntity(
     distributorPrice = distributorPrice,
     wholesalerPrice = wholesalerPrice,
     retailPrice = retailPrice,
+    tierPricesJson = tierPricesJson,
     performedById = performedById,
     performedByName = performedByName,
     updatedAt = updatedAt,

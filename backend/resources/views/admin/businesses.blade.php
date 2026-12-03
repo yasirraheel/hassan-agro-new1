@@ -98,6 +98,7 @@
                             'retailStep' => 12,
                             'mrpStep' => 20,
                         ];
+                        $bObj['pricing_tiers'] = \App\Services\PricingTierService::resolveTiers($b);
                     @endphp
                     <tr>
                         <td>
@@ -425,8 +426,8 @@
                     <input class="input" name="payment_methods_csv" id="biz_pay_methods">
                 </div>
                 <div class="field form-full" style="border-top:1px solid var(--border); padding-top:14px;">
-                    <label style="font-weight:700;">Default Profit Margin &amp; 4-Tier Auto-Pricing</label>
-                    <div style="font-size:12px; color:var(--muted);">Automatically populates MRP, Distributor, Wholesaler &amp; Retail prices whenever a Purchase Cost is entered.</div>
+                    <label style="font-weight:700;">Default Profit Margin</label>
+                    <div style="font-size:12px; color:var(--muted);">The owner margin every tier price starts from whenever a Purchase Cost is entered.</div>
                 </div>
                 <div class="field">
                     <label>Profit Margin Mode</label>
@@ -439,21 +440,16 @@
                     <label>Base Profit Margin (% or Flat)</label>
                     <input class="input" type="number" step="0.01" min="0" name="owner_margin_value" id="biz_margin_val" value="5">
                 </div>
-                <div class="field">
-                    <label>Distributor Step (+%)</label>
-                    <input class="input" type="number" step="0.01" min="0" name="distributor_step" id="biz_dist_step" value="0">
+                <div class="field form-full" style="border-top:1px solid var(--border); padding-top:14px;">
+                    <label style="font-weight:700;">Pricing Tiers</label>
+                    <div style="font-size:12px; color:var(--muted);">Add as many buyer levels as this business uses and name them freely (Dealer, Field Officer, Sales Officer...). Each tier's Step % is its markup over the cost + margin price. The FIRST tier is the default POS tier when no customer is picked. Deleting a tier moves its customers to the first tier and removes that tier's prices from products. At least one tier must remain.</div>
                 </div>
-                <div class="field">
-                    <label>Wholesaler Step (+%)</label>
-                    <input class="input" type="number" step="0.01" min="0" name="wholesaler_step" id="biz_whls_step" value="5">
-                </div>
-                <div class="field">
-                    <label>Retail Step (+%)</label>
-                    <input class="input" type="number" step="0.01" min="0" name="retail_step" id="biz_retail_step" value="12">
-                </div>
-                <div class="field">
-                    <label>MRP Step (+%)</label>
-                    <input class="input" type="number" step="0.01" min="0" name="mrp_step" id="biz_mrp_step" value="20">
+                <div class="field form-full">
+                    <div id="biz_tiers_editor" style="display:flex; flex-direction:column; gap:8px;"></div>
+                    <input type="hidden" name="pricing_tiers_json" id="biz_pricing_tiers_json" value="">
+                    <div style="margin-top:10px;">
+                        <button type="button" class="btn btn-sm" onclick="addBizTier()">+ Add Tier</button>
+                    </div>
                 </div>
                 <div class="field form-full">
                     <label>Address</label>
@@ -491,6 +487,98 @@ function applyPreset(typeKey) {
     document.getElementById('biz_prod_cats').value = (p.product_categories || []).join(', ');
     document.getElementById('biz_exp_cats').value = (p.expense_categories || []).join(', ');
     document.getElementById('biz_pay_methods').value = (p.payment_methods || []).join(', ');
+    // A fresh (unedited) tier list follows the preset's tier names;
+    // once the admin edits the list it is theirs and stays untouched.
+    if (!bizTiersDirty) {
+        setBizTiers(defaultTiersForPreset(p));
+    }
+}
+
+// ---- Dynamic pricing tiers editor (Round 18) ----
+// The list is the single source of truth for the business form: it
+// renders one row per tier and serializes into the hidden
+// pricing_tiers_json field on every change.
+let bizTiers = [];
+let bizTiersDirty = false;
+
+function defaultTiersForPreset(p) {
+    const labels = (p && p.pricing_tier_labels) || { MRP: 'MRP', DISTRIBUTOR: 'Distributor', WHOLESALER: 'Wholesaler', RETAIL: 'Retail' };
+    const steps = { DISTRIBUTOR: 0, WHOLESALER: 5, RETAIL: 12, MRP: 20 };
+    return ['RETAIL', 'WHOLESALER', 'DISTRIBUTOR', 'MRP'].map(id => ({
+        id: id,
+        name: labels[id] || id,
+        step: steps[id] ?? 0
+    }));
+}
+
+function escapeHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function setBizTiers(tiers) {
+    bizTiers = (tiers || []).map(t => ({
+        id: String(t.id || ''),
+        name: String(t.name || ''),
+        step: Number(t.step) || 0
+    }));
+    if (!bizTiers.length) {
+        bizTiers = defaultTiersForPreset(presetsMap['GENERAL']);
+    }
+    renderBizTiers();
+}
+
+function renderBizTiers() {
+    const wrap = document.getElementById('biz_tiers_editor');
+    wrap.innerHTML = bizTiers.map((t, i) => `
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <span style="font-size:12px; color:var(--muted); min-width:52px;">Tier ${i + 1}${i === 0 ? ' (POS default)' : ''}</span>
+            <input class="input" style="flex:2; min-width:140px;" placeholder="Tier name" value="${escapeHtml(t.name)}" oninput="updateBizTier(${i}, 'name', this.value)">
+            <input class="input" type="number" step="0.01" min="0" style="flex:1; min-width:90px;" placeholder="Step %" value="${t.step}" oninput="updateBizTier(${i}, 'step', this.value)">
+            <button type="button" class="btn btn-sm" onclick="moveBizTier(${i}, -1)" ${i === 0 ? 'disabled' : ''}>Up</button>
+            <button type="button" class="btn btn-sm" onclick="moveBizTier(${i}, 1)" ${i === bizTiers.length - 1 ? 'disabled' : ''}>Down</button>
+            <button type="button" class="btn btn-sm" onclick="removeBizTier(${i})" ${bizTiers.length <= 1 ? 'disabled' : ''}>Delete</button>
+        </div>
+    `).join('');
+    syncBizTiersJson();
+}
+
+function syncBizTiersJson() {
+    document.getElementById('biz_pricing_tiers_json').value = JSON.stringify(bizTiers.map(t => ({
+        id: t.id,
+        name: t.name.trim(),
+        step: Math.max(0, Number(t.step) || 0)
+    })));
+}
+
+function updateBizTier(index, field, value) {
+    bizTiersDirty = true;
+    if (field === 'name') bizTiers[index].name = value;
+    if (field === 'step') bizTiers[index].step = value;
+    syncBizTiersJson();
+}
+
+function addBizTier() {
+    bizTiersDirty = true;
+    const id = 'T' + Array.from(crypto.getRandomValues(new Uint8Array(5))).map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    bizTiers.push({ id: id, name: '', step: 0 });
+    renderBizTiers();
+}
+
+function removeBizTier(index) {
+    if (bizTiers.length <= 1) return;
+    bizTiersDirty = true;
+    bizTiers.splice(index, 1);
+    renderBizTiers();
+}
+
+function moveBizTier(index, delta) {
+    const target = index + delta;
+    if (target < 0 || target >= bizTiers.length) return;
+    bizTiersDirty = true;
+    const tmp = bizTiers[index];
+    bizTiers[index] = bizTiers[target];
+    bizTiers[target] = tmp;
+    renderBizTiers();
 }
 
 function openBusinessModal(biz = null) {
@@ -526,10 +614,8 @@ function openBusinessModal(biz = null) {
         const pr = biz.pricing_rules || {};
         document.getElementById('biz_margin_mode').value = (pr.ownerMarginMode || 'PERCENT').toUpperCase();
         document.getElementById('biz_margin_val').value = pr.ownerMarginValue ?? 5;
-        document.getElementById('biz_dist_step').value = pr.distributorStep ?? 0;
-        document.getElementById('biz_whls_step').value = pr.wholesalerStep ?? 5;
-        document.getElementById('biz_retail_step').value = pr.retailStep ?? 12;
-        document.getElementById('biz_mrp_step').value = pr.mrpStep ?? 20;
+        bizTiersDirty = false;
+        setBizTiers(biz.pricing_tiers || []);
     } else {
         document.getElementById('bizModalTitle').textContent = 'Add & Customize Business';
         form.action = bizStoreUrl;
@@ -544,10 +630,8 @@ function openBusinessModal(biz = null) {
         document.getElementById('biz_prefix').value = 'BM';
         document.getElementById('biz_margin_mode').value = 'PERCENT';
         document.getElementById('biz_margin_val').value = '5';
-        document.getElementById('biz_dist_step').value = '0';
-        document.getElementById('biz_whls_step').value = '5';
-        document.getElementById('biz_retail_step').value = '12';
-        document.getElementById('biz_mrp_step').value = '20';
+        bizTiersDirty = false;
+        setBizTiers(defaultTiersForPreset(presetsMap['GENERAL']));
         applyPreset('GENERAL');
     }
     openModal('businessModal');

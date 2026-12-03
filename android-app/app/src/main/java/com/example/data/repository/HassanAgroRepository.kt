@@ -440,13 +440,84 @@ class HassanAgroRepository(
 
     suspend fun saveBusiness(business: BusinessEntity) {
         val now = System.currentTimeMillis()
-        businessDao.upsert(
-            business.copy(
+        // Dynamic tier deletion side effects (Round 18, decided rule -
+        // identical in the panel): when a save drops tiers from the
+        // business's list, customers on a dropped tier move to the
+        // first remaining tier and the dropped tiers' prices are
+        // removed from every product, in the same transaction as the
+        // business save itself.
+        val existing = businessDao.getById(business.id)
+        db.withTransaction {
+            businessDao.upsert(
+                business.copy(
+                    updatedAt = now,
+                    syncStatus = SyncStatus.PENDING.name
+                )
+            )
+            if (existing != null) {
+                applyTierDeletions(existing, business, now)
+            }
+        }
+        prefs.addAllowedBusinessIdLocally(business.id)
+    }
+
+    /**
+     * Applies the Round 18 tier-deletion rule after a business save:
+     * customers assigned to a removed tier are reassigned to the
+     * first remaining tier, and removed tiers' prices are stripped
+     * from every product of the business (price map entry removed;
+     * a removed legacy tier's legacy price column zeroed).
+     */
+    private suspend fun applyTierDeletions(
+        existing: BusinessEntity,
+        updated: BusinessEntity,
+        now: Long
+    ) {
+        val newTiers = updated.pricingTiers()
+        if (newTiers.isEmpty()) return
+        val newIds = newTiers.map { it.id }.toSet()
+        val removedIds = existing.pricingTiers().map { it.id }.filter { it !in newIds }
+        if (removedIds.isEmpty()) return
+        val fallbackTierId = newTiers.first().id
+
+        customerDao.observeByBusiness(updated.id).first()
+            .filter { it.pricingTier.trim().uppercase() in removedIds }
+            .forEach { customer ->
+                customerDao.upsert(
+                    customer.copy(
+                        pricingTier = fallbackTierId,
+                        updatedAt = now,
+                        syncStatus = SyncStatus.PENDING.name
+                    )
+                )
+            }
+
+        productDao.getActiveByBusiness(updated.id).forEach { product ->
+            val map = product.tierPricesMap()
+            val hasRemovedPrice = removedIds.any { it in map }
+            val legacyTouched = removedIds.any { id ->
+                when (id) {
+                    "MRP" -> product.mrpPrice != 0.0
+                    "DISTRIBUTOR" -> product.distributorPrice != 0.0
+                    "WHOLESALER" -> product.wholesalerPrice != 0.0
+                    "RETAIL" -> product.retailPrice != 0.0
+                    else -> false
+                }
+            }
+            if (!hasRemovedPrice && !legacyTouched) return@forEach
+            var stripped = product.copy(
+                tierPricesJson = com.example.data.local.CustomizationJson.encodeTierPrices(
+                    map.filterKeys { it !in removedIds }
+                ),
                 updatedAt = now,
                 syncStatus = SyncStatus.PENDING.name
             )
-        )
-        prefs.addAllowedBusinessIdLocally(business.id)
+            if ("MRP" in removedIds) stripped = stripped.copy(mrpPrice = 0.0)
+            if ("DISTRIBUTOR" in removedIds) stripped = stripped.copy(distributorPrice = 0.0)
+            if ("WHOLESALER" in removedIds) stripped = stripped.copy(wholesalerPrice = 0.0)
+            if ("RETAIL" in removedIds) stripped = stripped.copy(retailPrice = 0.0)
+            productDao.upsert(stripped)
+        }
     }
 
     suspend fun deleteBusiness(businessId: String): Boolean {

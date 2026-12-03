@@ -302,7 +302,6 @@ private fun CustomerDirectoryCard(
 ) {
     val semantic = LocalSemanticColors.current
     val currency = business.resolvedCurrency()
-    val tier = PricingTier.fromName(customer.pricingTier)
     val hasCredit = creditDue > 0.01
 
     Surface(shadowElevation = 1.5.dp, 
@@ -336,7 +335,7 @@ private fun CustomerDirectoryCard(
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
                         ) {
                             Text(
-                                text = business.tierLabel(tier),
+                                text = business.tierLabelForId(customer.pricingTier),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold,
@@ -467,16 +466,16 @@ fun CustomerEditorDialog(
     onDismiss: () -> Unit,
     initialName: String = "",
     initialPhone: String = "",
-    initialTier: PricingTier = PricingTier.RETAIL
+    initialTierId: String = PricingTier.RETAIL.name
 ) {
     val currency = business.resolvedCurrency()
     var name by remember(existing, initialName) { mutableStateOf(existing?.name ?: initialName) }
     var phone by remember(existing, initialPhone) { mutableStateOf(existing?.phone ?: initialPhone) }
     var email by remember(existing) { mutableStateOf(existing?.email ?: "") }
     var address by remember(existing) { mutableStateOf(existing?.address ?: "") }
-    var selectedTier by remember(existing, initialTier) {
+    var selectedTierId by remember(existing, initialTierId) {
         mutableStateOf(
-            if (existing != null) PricingTier.fromName(existing.pricingTier) else initialTier
+            business.resolveTierId(if (existing != null) existing.pricingTier else initialTierId)
         )
     }
     var openingBalance by remember {
@@ -508,7 +507,7 @@ fun CustomerEditorDialog(
                         phone = phone.trim(),
                         email = email.trim(),
                         address = address.trim(),
-                        pricingTier = selectedTier.name,
+                        pricingTier = selectedTierId,
                         openingBalance = openingBalance.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
                         creditLimit = creditLimit.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
                         notes = notes.trim()
@@ -575,11 +574,11 @@ fun CustomerEditorDialog(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            PricingTier.entries.forEach { tier ->
+            business.pricingTiers().forEach { tier ->
                 AgriFilterChip(
-                    selected = selectedTier == tier,
-                    onClick = { selectedTier = tier },
-                    label = business.tierLabel(tier)
+                    selected = selectedTierId == tier.id,
+                    onClick = { selectedTierId = tier.id },
+                    label = tier.name
                 )
             }
         }

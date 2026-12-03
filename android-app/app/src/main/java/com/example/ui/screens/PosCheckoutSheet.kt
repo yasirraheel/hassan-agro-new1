@@ -91,7 +91,6 @@ import com.example.data.local.CustomerEntity
 import com.example.data.local.ExpiryStatus
 import com.example.data.local.InvoicePaymentStatus
 import com.example.data.local.InvoiceWithItems
-import com.example.data.local.PricingTier
 import com.example.ui.components.AgriFilterChip
 import com.example.ui.components.AppConfirmDeleteDialog
 import com.example.ui.components.CompactSearchBar
@@ -127,7 +126,7 @@ fun PosCheckoutSheet(
     onSaveCustomer: (CustomerEntity) -> Unit,
     onToggleSaveCustomer: (Boolean) -> Unit,
     onUpdateCustomer: (String, String, String) -> Unit,
-    onSelectTier: (PricingTier) -> Unit,
+    onSelectTier: (String) -> Unit,
     onUpdateTax: (Boolean, String) -> Unit,
     onUpdateDiscount: (String) -> Unit,
     onUpdateNotes: (String) -> Unit,
@@ -157,7 +156,7 @@ fun PosCheckoutSheet(
 
     FormScreenDialog(
         title = "POS Checkout",
-        subtitle = "${draft.totalItemCount} units • ${business.tierLabel(draft.pricingTier)} pricing",
+        subtitle = "${draft.totalItemCount} units • ${business.tierLabelForId(draft.pricingTierId)} pricing",
         onDismiss = onDismiss,
         topActions = {
             OutlinedButton(shape = RoundedCornerShape(12.dp), 
@@ -217,11 +216,11 @@ fun PosCheckoutSheet(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            PricingTier.entries.forEach { tier ->
+            business.pricingTiers().forEach { tier ->
                 AgriFilterChip(
-                    selected = draft.pricingTier == tier,
-                    onClick = { onSelectTier(tier) },
-                    label = business.tierLabel(tier)
+                    selected = draft.pricingTierId == tier.id,
+                    onClick = { onSelectTier(tier.id) },
+                    label = tier.name
                 )
             }
         }
@@ -262,7 +261,7 @@ fun PosCheckoutSheet(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${selectedCustomer.phone.ifBlank { "No phone" }} • ${business.tierLabel(PricingTier.fromName(selectedCustomer.pricingTier))}",
+                                text = "${selectedCustomer.phone.ifBlank { "No phone" }} • ${business.tierLabelForId(selectedCustomer.pricingTier)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -401,7 +400,7 @@ fun PosCheckoutSheet(
                             }
                         } else {
                             inlineFilteredCustomers.forEachIndexed { idx, cust ->
-                                val tierName = business.tierLabel(PricingTier.fromName(cust.pricingTier))
+                                val tierName = business.tierLabelForId(cust.pricingTier)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -737,7 +736,7 @@ fun PosCheckoutSheet(
             existing = null,
             initialName = prefillName,
             initialPhone = prefillPhone,
-            initialTier = draft.pricingTier,
+            initialTierId = draft.pricingTierId,
             onSave = { newCustomer ->
                 onSaveCustomer(newCustomer)
                 onSelectSavedCustomer(newCustomer)
@@ -961,7 +960,7 @@ fun CustomerPickerBottomSheet(
                                     Text(
                                         text = listOf(
                                             customer.phone.ifBlank { "No phone" },
-                                            business.tierLabel(PricingTier.fromName(customer.pricingTier))
+                                            business.tierLabelForId(customer.pricingTier)
                                         ).joinToString(" • "),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,

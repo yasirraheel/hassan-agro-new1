@@ -110,12 +110,17 @@ data class BillingDraftState(
     val customerPhone: String = "",
     val customerEmail: String = "",
     val saveCustomerToDirectory: Boolean = false,
-    val pricingTier: PricingTier = PricingTier.RETAIL,
+    // The active pricing tier's stable id (Round 18: tiers are a
+    // per-business dynamic list; the legacy ids MRP / DISTRIBUTOR /
+    // WHOLESALER / RETAIL are simply the seeded ids). Resolved
+    // against the active business's list wherever it is used; the
+    // fallback is the list's first tier.
+    val pricingTierId: String = PricingTier.RETAIL.name,
     // Tier that was selected before a saved customer was picked (Round 13).
-    // Picking a customer auto-switches pricingTier to the customer's own
+    // Picking a customer auto-switches the tier to the customer's own
     // tier; clearing the customer restores this one. Null while no
     // customer-pick is in effect.
-    val tierBeforeCustomerPick: PricingTier? = null,
+    val tierBeforeCustomerPick: String? = null,
     val cartLines: List<BillingCartLine> = emptyList(),
     val discountText: String = "",
     val taxEnabled: Boolean = false,
@@ -854,28 +859,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 (product.stockQty - previousProduct.stockQty).coerceAtLeast(0)
             }
-            val enriched = if (product.purchasePrice > 0.0 && (
-                    product.distributorPrice <= 0.0 ||
-                    product.wholesalerPrice <= 0.0 ||
-                    product.retailPrice <= 0.0 ||
-                    product.mrpPrice <= 0.0
-                )
+            // Fill any missing tier price from the calculator's
+            // suggestions for the business's dynamic tier list
+            // (Round 18); typed prices are never overwritten, and the
+            // legacy columns are re-mirrored from the filled map.
+            val tiers = business.pricingTiers()
+            val priceMap = product.tierPricesMap()
+            val enriched = if (product.purchasePrice > 0.0 &&
+                tiers.any { (priceMap[it.id] ?: 0.0) <= 0.0 }
             ) {
                 val rules = business.pricingRules()
-                val suggested = com.example.data.local.calculateSuggestedTierPrices(
+                val suggested = com.example.data.local.calculateSuggestedTierPricesDynamic(
                     purchasePrice = product.purchasePrice,
                     taxRatePercent = 0.0,
                     taxIncludedInCost = true,
                     marginMode = rules.ownerMarginMode,
                     marginValue = rules.ownerMarginValue,
-                    rules = rules
+                    tiers = tiers
                 )
+                val filled = priceMap.toMutableMap()
+                tiers.forEach { tier ->
+                    if ((filled[tier.id] ?: 0.0) <= 0.0) {
+                        filled[tier.id] = suggested.prices[tier.id] ?: 0.0
+                    }
+                }
                 product.copy(
                     businessId = business.id,
-                    distributorPrice = if (product.distributorPrice > 0.0) product.distributorPrice else suggested.distributorPrice,
-                    wholesalerPrice = if (product.wholesalerPrice > 0.0) product.wholesalerPrice else suggested.wholesalerPrice,
-                    retailPrice = if (product.retailPrice > 0.0) product.retailPrice else suggested.retailPrice,
-                    mrpPrice = if (product.mrpPrice > 0.0) product.mrpPrice else suggested.mrpPrice
+                    tierPricesJson = com.example.data.local.CustomizationJson.encodeTierPrices(filled),
+                    distributorPrice = filled["DISTRIBUTOR"] ?: product.distributorPrice,
+                    wholesalerPrice = filled["WHOLESALER"] ?: product.wholesalerPrice,
+                    retailPrice = filled["RETAIL"] ?: product.retailPrice,
+                    mrpPrice = filled["MRP"] ?: product.mrpPrice
                 )
             } else {
                 product.copy(businessId = business.id)
@@ -1352,11 +1366,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun BillingDraftState.revertTierAfterCustomerRemoved(): BillingDraftState {
         val revertTo = tierBeforeCustomerPick ?: return this
+        val tiers = activeBusiness.value.pricingTiers()
         val repriced = cartLines.map { line ->
-            line.copy(unitPrice = line.product.priceForTier(revertTo))
+            line.copy(unitPrice = line.product.priceForTierId(revertTo, tiers))
         }
         return copy(
-            pricingTier = revertTo,
+            pricingTierId = revertTo,
             cartLines = repriced,
             tierBeforeCustomerPick = null
         )
@@ -1379,11 +1394,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         // to the customer's registered tier and reprices the cart at once.
         // The tier in effect before the FIRST pick of this sale is kept so
         // clearing the customer can restore it; picking a second customer
-        // without clearing does not overwrite that saved tier.
-        val preferredTier = PricingTier.fromName(customer.pricingTier)
+        // without clearing does not overwrite that saved tier. The
+        // customer's stored tier id resolves against the business's
+        // dynamic list (Round 18); a tier that no longer exists falls
+        // back to the list's first tier.
+        val business = activeBusiness.value
+        val tiers = business.pricingTiers()
+        val preferredTierId = business.resolveTierId(customer.pricingTier)
         _billingDraft.update { draft ->
             val repriced = draft.cartLines.map { line ->
-                line.copy(unitPrice = line.product.priceForTier(preferredTier))
+                line.copy(unitPrice = line.product.priceForTierId(preferredTierId, tiers))
             }
             draft.copy(
                 customerId = customer.id,
@@ -1391,10 +1411,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 customerPhone = customer.phone,
                 customerEmail = customer.email,
                 saveCustomerToDirectory = false,
-                pricingTier = preferredTier,
+                pricingTierId = preferredTierId,
                 cartLines = repriced,
                 tierBeforeCustomerPick = if (draft.customerId.isBlank()) {
-                    draft.pricingTier
+                    draft.pricingTierId
                 } else {
                     draft.tierBeforeCustomerPick
                 }
@@ -1429,12 +1449,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateBillingTier(tier: PricingTier) {
+    fun updateBillingTier(tierId: String) {
+        val business = activeBusiness.value
+        val tiers = business.pricingTiers()
+        val resolvedTierId = business.resolveTierId(tierId)
         _billingDraft.update { draft ->
             val repriced = draft.cartLines.map { line ->
-                line.copy(unitPrice = line.product.priceForTier(tier))
+                line.copy(unitPrice = line.product.priceForTierId(resolvedTierId, tiers))
             }
-            draft.copy(pricingTier = tier, cartLines = repriced)
+            draft.copy(pricingTierId = resolvedTierId, cartLines = repriced)
         }
     }
 
@@ -1495,7 +1518,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     emitMessage("Only ${product.stockQty} units available in stock")
                 }
             } else {
-                val unitPrice = product.priceForTier(draft.pricingTier)
+                val business = activeBusiness.value
+                val unitPrice = product.priceForTierId(
+                    business.resolveTierId(draft.pricingTierId),
+                    business.pricingTiers()
+                )
                 updated.add(BillingCartLine(product = product, quantity = 1, unitPrice = unitPrice))
             }
             draft.copy(cartLines = updated)
@@ -1531,6 +1558,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val shouldAutoTax = autoIncludeTax.value && defaultTax > 0.0
         val defaultMethod = biz.paymentMethods().firstOrNull() ?: PaymentMethod.CASH.label
         _billingDraft.value = BillingDraftState(
+            // A fresh sale starts on the business's first tier - the
+            // POS fallback tier (Retail for a seeded list, as before).
+            pricingTierId = biz.defaultTierId(),
             taxEnabled = shouldAutoTax,
             taxRateText = if (defaultTax > 0.0) Formatters.formatDecimal(defaultTax) else "0",
             paymentMethod = defaultMethod
@@ -1565,6 +1595,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val cleanName = draft.customerName.trim()
             var resolvedCustomerId = draft.customerId
 
+            // The tier this sale is actually priced at, resolved
+            // against the business's dynamic tier list (Round 18).
+            val saleTierId = business.resolveTierId(draft.pricingTierId)
+
             // Auto-save walk-in customer to directory when toggled on
             if (resolvedCustomerId.isBlank() && draft.saveCustomerToDirectory && cleanName.isNotBlank()) {
                 val newCustomer = CustomerEntity(
@@ -1572,7 +1606,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     name = cleanName,
                     phone = draft.customerPhone.trim(),
                     email = draft.customerEmail.trim(),
-                    pricingTier = draft.pricingTier.name
+                    pricingTier = saleTierId
                 )
                 repository.saveCustomer(newCustomer, actor.userId, actor.userName)
                 resolvedCustomerId = newCustomer.id
@@ -1593,7 +1627,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 customerName = cleanName.ifBlank { "Walk-in Customer" },
                 customerPhone = draft.customerPhone.trim(),
                 customerEmail = draft.customerEmail.trim(),
-                pricingTier = draft.pricingTier.name,
+                pricingTier = saleTierId,
                 subtotal = draft.subtotal,
                 discountAmount = draft.discountAmount,
                 taxEnabled = draft.taxEnabled,

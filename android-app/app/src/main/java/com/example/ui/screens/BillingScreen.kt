@@ -68,7 +68,6 @@ import com.example.data.local.CustomerEntity
 import com.example.data.local.ExpiryStatus
 import com.example.data.local.InvoicePaymentStatus
 import com.example.data.local.InvoiceWithItems
-import com.example.data.local.PricingTier
 import com.example.data.local.ProductEntity
 import com.example.ui.components.AgriFilterChip
 import com.example.ui.components.CompactSearchBar
@@ -111,7 +110,7 @@ fun BillingScreen(
     onSaveCustomer: (CustomerEntity) -> Unit,
     onDeleteCustomer: (String) -> Unit,
     onUpdateCustomer: (String, String, String) -> Unit,
-    onSelectTier: (PricingTier) -> Unit,
+    onSelectTier: (String) -> Unit,
     onUpdateTax: (Boolean, String) -> Unit,
     onUpdateDiscount: (String) -> Unit,
     onUpdateNotes: (String) -> Unit,
@@ -330,7 +329,7 @@ fun BillingScreen(
                                     text = if (selectedPosCustomer != null) {
                                         listOf(
                                             selectedPosCustomer.phone.ifBlank { "Saved customer" },
-                                            activeBusiness.tierLabel(PricingTier.fromName(selectedPosCustomer.pricingTier))
+                                            activeBusiness.tierLabelForId(selectedPosCustomer.pricingTier)
                                         ).joinToString(" • ")
                                     } else {
                                         "Tap to select customer (${customers.size}) or add new"
@@ -376,12 +375,12 @@ fun BillingScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        PricingTier.entries.forEach { tier ->
+                        activeBusiness.pricingTiers().forEach { tier ->
                             AgriFilterChip(
-                                selected = draft.pricingTier == tier,
-                                onClick = { onSelectTier(tier) },
-                                label = activeBusiness.tierLabel(tier),
-                                modifier = Modifier.testTag("tier_chip_${tier.name.lowercase()}")
+                                selected = draft.pricingTierId == tier.id,
+                                onClick = { onSelectTier(tier.id) },
+                                label = tier.name,
+                                modifier = Modifier.testTag("tier_chip_${tier.id.lowercase()}")
                             )
                         }
                         if (heldCarts.isNotEmpty()) {
@@ -451,7 +450,7 @@ fun BillingScreen(
                                 PosProductTile(
                                     business = activeBusiness,
                                     product = product,
-                                    pricingTier = draft.pricingTier,
+                                    pricingTierId = draft.pricingTierId,
                                     qtyInCart = qtyInCart,
                                     onTapAdd = { onAddProductToCart(product) },
                                     onQtyChange = { onUpdateCartQty(product.id, it) }
@@ -494,7 +493,7 @@ fun BillingScreen(
                                 Spacer(Modifier.width(6.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "${draft.totalItemCount} items • ${activeBusiness.tierLabel(draft.pricingTier)}",
+                                        text = "${draft.totalItemCount} items • ${activeBusiness.tierLabelForId(draft.pricingTierId)}",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
                                         maxLines = 1,
@@ -655,7 +654,7 @@ fun BillingScreen(
             existing = null,
             initialName = prefillName,
             initialPhone = prefillPhone,
-            initialTier = draft.pricingTier,
+            initialTierId = draft.pricingTierId,
             onSave = { newCustomer ->
                 onSaveCustomer(newCustomer)
                 onSelectSavedCustomer(newCustomer)
@@ -719,7 +718,7 @@ fun BillingScreen(
 private fun PosProductTile(
     business: BusinessEntity,
     product: ProductEntity,
-    pricingTier: PricingTier,
+    pricingTierId: String,
     qtyInCart: Int,
     onTapAdd: () -> Unit,
     onQtyChange: (Int) -> Unit
@@ -727,7 +726,7 @@ private fun PosProductTile(
     val semantic = LocalSemanticColors.current
     val isExpired = business.trackExpiry && Formatters.expiryStatus(product.expiryDateMillis) == ExpiryStatus.EXPIRED
     val outOfStock = product.stockQty <= 0
-    val tierPrice = product.priceForTier(pricingTier)
+    val tierPrice = product.priceForTierId(business.resolveTierId(pricingTierId), business.pricingTiers())
     val currency = business.resolvedCurrency()
 
     // One flat card only (no shadow, no translucent fill, no inner box):
@@ -908,7 +907,7 @@ private fun SalesInvoiceCard(
                         }
                         Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceVariant) {
                             Text(
-                                text = business.tierLabel(PricingTier.fromName(inv.pricingTier)),
+                                text = business.tierLabelForId(inv.pricingTier),
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
                                 softWrap = false,
