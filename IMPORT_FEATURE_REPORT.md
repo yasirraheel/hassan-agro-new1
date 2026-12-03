@@ -329,3 +329,23 @@ Backend service test, 22/22 checks passed: import of 4 sample lines created exac
 1. Pull the repo, deploy the backend (deploy script) - this round includes ONE new migration (products.is_draft); the import service also self-heals the column, so imports work even before the migration runs, but run the deploy as usual.
 2. Rebuild the Android app in Android Studio (Room database moves to version 8; the migration is included).
 3. Retest: Soft Reset dialog opens without crashing; a panel-created import draft appears in the app IMPORTS tab after sync; a CSV import shows its items as Draft-badged products in the Stock list; a draft cannot be added to a POS sale; editing a draft opens the normal product form pre-filled, and saving it activates the product with the expense and vendor payable posted once; vendor delete offers the two choices with the balance warning.
+
+## Round 5 (2026-12-03): vendor card buttons finished, designed empty state, same fix on three more cards
+
+Round 4 fixed the vendor card layout but under-delivered on two points of Asif's screenshot request. Both are now done in VendorsAndReturnsSection.kt (VendorAccountCard):
+
+1. **Edit and Delete are real buttons, not bare icons.** The actions row is now four same-to-same OutlinedButtons in one right-aligned row: "Add Funds", "Ledger", "Edit" (Edit icon + text) and "Delete" (Delete icon + text, error-tinted content and border). Edit/Delete match Add Funds/Ledger exactly: 36.dp height, RoundedCornerShape 12.dp, same content padding and label style. Click handlers unchanged; new testTags vendor_edit_btn_<id> and vendor_delete_btn_<id> sit alongside the existing vendor_add_payment_btn_<id> / vendor_ledger_btn_<id>.
+2. **Designed empty state for zero ledger entries.** When the count is 0, the plain count line is replaced by a small Mizan-style empty state flat on the card: a muted History icon plus "No ledger entries yet" in muted label text, no box-in-a-box. Counts above 0 keep the existing "N ledger entries" line exactly as it was.
+
+**Scope check (same inconsistency elsewhere).** The app was grepped for other primary card actions where a bare IconButton sat in the same actions row as outlined/filled text buttons. Three more cards had the identical pattern and were converted the same way, each matching its own row's existing button metrics, with error-tinted Delete buttons and added testTags:
+- InventoryScreen.kt product card: bare Edit/Delete icons next to the "Return" and "Restock" OutlinedButtons are now "Edit"/"Delete" OutlinedButtons (34.dp row pattern; product_edit_btn_<id>, product_delete_btn_<id>).
+- CustomersTabContent.kt customer card: bare Edit/Delete icons next to the filled "New Bill" button are now "Edit"/"Delete" OutlinedButtons (36.dp pattern; edit_customer_<id>, delete_customer_<id>).
+- PurchaseImportsSection.kt import item card: the bare Delete icon next to the "Approve" and "Edit" OutlinedButtons is now a "Delete" OutlinedButton (34.dp row pattern; purchase_import_delete_btn_<id>).
+
+Left untouched on purpose (no text buttons beside them): quantity steppers and clear/hold-cart icons in Billing/POS, month-arrow IconButtons in Expenses/Reports, the expense row's lone delete icon (no buttons in its row), team member/role list-row edit/delete icon pairs, Settings business-row icons, dialog close buttons, and field adornments such as the vendor selector's clear (x) icon and the password visibility toggle.
+
+Verification: static audit only (no Android SDK here). Brace/paren/bracket balance is 0 on all four edited Kotlin files, and a grep confirms no bare Edit/Delete IconButton remains in the vendor card (the only IconButton left in VendorsAndReturnsSection.kt is the vendor selector's clear-field icon). Unused IconButton/stringResource imports left behind by the conversions were removed.
+
+### What Asif must do (round 5)
+1. Rebuild the Android app in Android Studio. No backend change and no migration in this round.
+2. Retest: on the Vendors tab, a vendor with no entries shows "No ledger entries yet" with the small clock icon, and the card's bottom row shows four proper buttons: Add Funds, Ledger, Edit, Delete. The same button style now appears on product, customer and import item cards.
