@@ -8,12 +8,15 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,7 +31,6 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -37,10 +39,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.HourglassTop
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LocalShipping
-import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -227,8 +226,6 @@ fun VendorPickerSelector(
                         },
                         modifier = Modifier.testTag("vendor_picker_quick_add_btn")
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
                         Text("New")
                     }
                 }
@@ -251,7 +248,10 @@ fun VendorPickerSelector(
                         )
                     } else {
                         LazyColumn(
-                            modifier = Modifier.height(260.dp),
+                            // Cap, not a fixed height: with one or two
+                            // vendors the dialog hugs its content instead of
+                            // opening as a tall empty box.
+                            modifier = Modifier.heightIn(max = 260.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             item {
@@ -299,7 +299,10 @@ fun VendorPickerSelector(
                                             Text(
                                                 text = vendor.name,
                                                 style = MaterialTheme.typography.titleSmall,
-                                                maxLines = 1,
+                                                // Two lines before ellipsizing, so
+                                                // long vendor names stay readable
+                                                // next to the balance chip.
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             if (vendor.companyName.isNotBlank() || vendor.phone.isNotBlank()) {
@@ -782,6 +785,7 @@ private fun VendorKpiTile(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VendorAccountCard(
     vendor: VendorEntity,
@@ -892,10 +896,14 @@ private fun VendorAccountCard(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Row(
+            // FlowRow, not a plain Row: the four text buttons can exceed a
+            // narrow card's width, and a plain Row starved the LAST button
+            // (Delete collapsed into a thin sliver). Wrapping keeps every
+            // button at its full size, right-aligned on each line.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(shape = RoundedCornerShape(12.dp),
                     onClick = onRecordPayment,
@@ -904,8 +912,6 @@ private fun VendorAccountCard(
                         .height(36.dp)
                         .testTag("vendor_add_payment_btn_${vendor.id}")
                 ) {
-                    Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(5.dp))
                     Text("Add Funds", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(shape = RoundedCornerShape(12.dp),
@@ -915,8 +921,6 @@ private fun VendorAccountCard(
                         .height(36.dp)
                         .testTag("vendor_ledger_btn_${vendor.id}")
                 ) {
-                    Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(5.dp))
                     Text("Ledger", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(shape = RoundedCornerShape(12.dp),
@@ -926,8 +930,6 @@ private fun VendorAccountCard(
                         .height(36.dp)
                         .testTag("vendor_edit_btn_${vendor.id}")
                 ) {
-                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(5.dp))
                     Text("Edit", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 }
                 OutlinedButton(shape = RoundedCornerShape(12.dp),
@@ -939,8 +941,6 @@ private fun VendorAccountCard(
                         .height(36.dp)
                         .testTag("vendor_delete_btn_${vendor.id}")
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(5.dp))
                     Text("Delete", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 }
             }
@@ -1277,8 +1277,6 @@ private fun VendorLedgerDialog(
                     .height(50.dp)
                     .testTag("ledger_add_payment_btn")
             ) {
-                Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
                 Text("Add Payment")
             }
         }
@@ -1379,8 +1377,6 @@ private fun VendorLedgerDialog(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 modifier = Modifier.height(30.dp)
                             ) {
-                                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(4.dp))
                                 Text("Proof", style = MaterialTheme.typography.labelSmall)
                             }
                         }
@@ -1486,8 +1482,6 @@ private fun VendorLedgerDialog(
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     modifier = Modifier.height(28.dp)
                                 ) {
-                                    Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(13.dp))
-                                    Spacer(Modifier.width(4.dp))
                                     Text("Proof", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
@@ -1883,8 +1877,6 @@ private fun StockReturnCard(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                             modifier = Modifier.height(30.dp)
                         ) {
-                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(13.dp))
-                            Spacer(Modifier.width(4.dp))
                             Text("Dispatch", style = MaterialTheme.typography.labelSmall)
                         }
                     }
@@ -1894,8 +1886,6 @@ private fun StockReturnCard(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                             modifier = Modifier.height(30.dp)
                         ) {
-                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(13.dp))
-                            Spacer(Modifier.width(4.dp))
                             Text("Receipt", style = MaterialTheme.typography.labelSmall)
                         }
                     }
@@ -1917,8 +1907,6 @@ private fun StockReturnCard(
                             .height(42.dp)
                             .testTag("reject_return_btn_${item.id}")
                     ) {
-                        Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
                         Text("Reject", maxLines = 1)
                     }
                     Button(shape = RoundedCornerShape(12.dp), 
@@ -1928,8 +1916,6 @@ private fun StockReturnCard(
                             .height(42.dp)
                             .testTag("approve_return_btn_${item.id}")
                     ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
                         Text("Approve & Settle", maxLines = 1)
                     }
                 }

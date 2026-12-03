@@ -23,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AddShoppingCart
@@ -37,7 +36,6 @@ import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -319,8 +317,12 @@ fun DashboardScreen(
                                     text = "${authSession.userName} • ${authSession.roleName.ifBlank { "Admin" }} • ${pnl.unitsSold} units sold",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    // Two lines: with a long owner name the
+                                    // "units sold" segment was ellipsized
+                                    // mid-word on a single line.
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
                             Spacer(Modifier.height(12.dp))
@@ -982,8 +984,6 @@ private fun SaleQuickDetailDialog(
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
                         Text("View Proof", maxLines = 1, softWrap = false)
                     }
                 }
@@ -1011,8 +1011,6 @@ private fun SaleQuickDetailDialog(
                             .height(46.dp)
                             .testTag("dashboard_sale_open_receipt_btn")
                     ) {
-                        Icon(Icons.Default.Receipt, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
                         Text("Receipt & Share", maxLines = 1, softWrap = false)
                     }
                 }

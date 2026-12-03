@@ -35,25 +35,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -354,8 +346,6 @@ fun SettingsScreen(
                                         .height(48.dp)
                                         .testTag("sign_out_button")
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
                                     Text("Sign Out", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                 }
                             }
@@ -580,8 +570,6 @@ fun SettingsScreen(
                                                 .height(48.dp)
                                                 .testTag("upload_brand_logo_button")
                                         ) {
-                                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
                                             Text("Logo", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                         }
                                         Button(shape = RoundedCornerShape(12.dp), 
@@ -591,8 +579,6 @@ fun SettingsScreen(
                                                 .height(48.dp)
                                                 .testTag("edit_active_business_button")
                                         ) {
-                                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
                                             Text("Customize Business", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
@@ -660,10 +646,8 @@ fun SettingsScreen(
                                                 strokeWidth = 2.dp,
                                                 color = MaterialTheme.colorScheme.onPrimary
                                             )
-                                        } else {
-                                            Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(8.dp))
                                         }
-                                        Spacer(Modifier.width(8.dp))
                                         Text(if (syncState.isSyncing) "Syncing..." else "Sync Now", maxLines = 1, softWrap = false)
                                     }
                                 }
@@ -685,8 +669,6 @@ fun SettingsScreen(
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                         modifier = Modifier.testTag("add_new_business_button")
                                     ) {
-                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(4.dp))
                                         Text("Add Business", maxLines = 1, softWrap = false)
                                     }
                                 }
@@ -801,8 +783,6 @@ fun SettingsScreen(
                                             .height(48.dp)
                                             .testTag("open_reset_business_dialog_button")
                                     ) {
-                                        Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
                                         Text(
                                             text = "Soft Reset '${activeBusiness.name}'",
                                             maxLines = 1,
@@ -1171,10 +1151,8 @@ private fun CloudSyncTab(
                             strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.onPrimary
                         )
-                    } else {
-                        Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
                     }
-                    Spacer(Modifier.width(8.dp))
                     Text(
                         if (syncState.isSyncing) "Syncing..." else "Sync All Businesses Now",
                         maxLines = 1,
@@ -1791,8 +1769,6 @@ fun BusinessProfileEditorSheet(
                     },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
                     Text("Cancel edit", style = MaterialTheme.typography.labelMedium)
                 }
             }

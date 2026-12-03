@@ -27,18 +27,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PictureAsPdf
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Share
@@ -169,8 +166,6 @@ fun PosCheckoutSheet(
                     .padding(end = 6.dp)
                     .testTag("checkout_hold_button")
             ) {
-                Icon(Icons.Default.PauseCircleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
                 Text("Hold", maxLines = 1, softWrap = false)
             }
         },
@@ -199,8 +194,6 @@ fun PosCheckoutSheet(
                         .height(50.dp)
                         .testTag("generate_invoice_button")
                 ) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
                     Text("Complete Sale", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -316,8 +309,6 @@ fun PosCheckoutSheet(
                                 .height(36.dp)
                                 .testTag("pos_checkout_new_customer_btn")
                         ) {
-                            Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
                             Text("New", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                         }
                     }
@@ -823,8 +814,6 @@ fun CustomerPickerBottomSheet(
                         .height(38.dp)
                         .testTag("customer_picker_add_new_btn")
                 ) {
-                    Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
                     Text("New Customer", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                 }
             }
@@ -1067,7 +1056,11 @@ private fun PosCartLineRow(
                     label = { Text("Rate", maxLines = 1) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
-                    modifier = Modifier.width(105.dp)
+                    // Capped height: an unconstrained field rendered far
+                    // taller than the quantity stepper beside it.
+                    modifier = Modifier
+                        .width(105.dp)
+                        .height(48.dp)
                 )
                 Text(
                     text = Formatters.formatPkr(line.lineTotal, currency),
@@ -1150,8 +1143,6 @@ fun HeldCartsSheet(
                                 },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                             ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
                                 Text("Resume", maxLines = 1, softWrap = false)
                             }
                             IconButton(onClick = { onDiscard(held.id) }) {
@@ -1347,12 +1338,6 @@ fun InvoiceShareDialog(
                         .fillMaxWidth()
                         .testTag("share_whatsapp_button")
                 ) {
-                    Icon(
-                        imageVector = if (isThermalImageMode) Icons.Default.Image else Icons.Default.Share,
-                        contentDescription = stringResource(R.string.cd_share_whatsapp),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = "Send on WhatsApp",
                         maxLines = 1,
@@ -1381,8 +1366,6 @@ fun InvoiceShareDialog(
                             .weight(1f)
                             .testTag("share_email_button")
                     ) {
-                        Icon(Icons.Default.Email, contentDescription = stringResource(R.string.cd_share_email), modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
                         Text("Email", maxLines = 1, softWrap = false)
                     }
                     OutlinedButton(shape = RoundedCornerShape(12.dp), 
@@ -1402,12 +1385,6 @@ fun InvoiceShareDialog(
                             .weight(1.3f)
                             .testTag("share_pdf_generic_button")
                     ) {
-                        Icon(
-                            imageVector = if (isThermalImageMode) Icons.Default.Image else Icons.Default.PictureAsPdf,
-                            contentDescription = stringResource(R.string.cd_share_pdf),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
                         Text(if (isThermalImageMode) "Share Image" else "Print / Share", maxLines = 1, softWrap = false)
                     }
                 }

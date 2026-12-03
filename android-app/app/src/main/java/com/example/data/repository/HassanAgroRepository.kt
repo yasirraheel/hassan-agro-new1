@@ -585,6 +585,10 @@ class HassanAgroRepository(
     suspend fun saveProduct(product: ProductEntity, performedById: String, performedByName: String) {
         productDao.upsert(
             product.copy(
+                // Brand and Company are one field (Company): if a save
+                // arrives with Company blank but a legacy Brand set, the
+                // Brand text moves into Company so it is never lost.
+                company = product.company.ifBlank { product.brand },
                 performedById = performedById,
                 performedByName = performedByName,
                 updatedAt = System.currentTimeMillis(),
@@ -1188,6 +1192,20 @@ class HassanAgroRepository(
      * (approvePurchaseImportItem) only flips it active while posting the
      * expense + vendor payable exactly once.
      */
+    /**
+     * Default expiry for products born from a CSV import: the CSV has no
+     * expiry column, and a stored 0 rendered as a 1970 "expired" date.
+     * Imported drafts expire exactly one year after the import moment
+     * (same calendar day, next year), matching the backend
+     * PurchaseImportService rule.
+     */
+    private fun importDefaultExpiryMillis(fromMillis: Long): Long {
+        val cal = java.util.Calendar.getInstance()
+        cal.timeInMillis = fromMillis
+        cal.add(java.util.Calendar.YEAR, 1)
+        return cal.timeInMillis
+    }
+
     private suspend fun materializeDraftProductForItem(
         item: PurchaseImportItemEntity,
         vendorId: String,
@@ -1206,14 +1224,14 @@ class HassanAgroRepository(
             businessId = item.businessId,
             name = item.productName,
             brand = item.brand,
-            company = item.company,
+            company = item.company.ifBlank { item.brand },
             policy = item.policy,
             vendorId = vendorId,
             vendorName = vendorName,
             category = "General",
             packSize = item.packSize,
             batchNumber = item.batchNumber,
-            expiryDateMillis = 0L,
+            expiryDateMillis = importDefaultExpiryMillis(now),
             stockQty = item.quantity,
             lowStockThreshold = 10,
             purchasePrice = item.costPerUnit,
@@ -1325,7 +1343,7 @@ class HassanAgroRepository(
                     productName = row.productName.trim(),
                     packSize = row.packSize.trim(),
                     brand = row.brand.trim(),
-                    company = row.company.trim(),
+                    company = row.company.trim().ifBlank { row.brand.trim() },
                     batchNumber = row.batchNumber.trim(),
                     quantity = row.quantity,
                     value = VendorLedgerMath.round2(row.value),
@@ -1459,14 +1477,14 @@ class HassanAgroRepository(
                         businessId = item.businessId,
                         name = item.productName.trim(),
                         brand = item.brand.trim(),
-                        company = item.company.trim(),
+                        company = item.company.trim().ifBlank { item.brand.trim() },
                         policy = item.policy.trim(),
                         vendorId = vendorId,
                         vendorName = vendorName,
                         category = "General",
                         packSize = item.packSize.trim(),
                         batchNumber = item.batchNumber.trim(),
-                        expiryDateMillis = 0L,
+                        expiryDateMillis = importDefaultExpiryMillis(item.createdAt),
                         stockQty = item.quantity,
                         lowStockThreshold = 10,
                         purchasePrice = item.costPerUnit,
@@ -1603,7 +1621,7 @@ class HassanAgroRepository(
                 productName = item.productName.trim(),
                 packSize = item.packSize.trim(),
                 brand = item.brand.trim(),
-                company = item.company.trim(),
+                company = item.company.trim().ifBlank { item.brand.trim() },
                 batchNumber = item.batchNumber.trim(),
                 value = VendorLedgerMath.round2(item.value),
                 costPerUnit = costPerUnit,
@@ -1669,7 +1687,7 @@ class HassanAgroRepository(
                 productName = item.productName.trim(),
                 packSize = item.packSize.trim(),
                 brand = item.brand.trim(),
-                company = item.company.trim(),
+                company = item.company.trim().ifBlank { item.brand.trim() },
                 batchNumber = item.batchNumber.trim(),
                 quantity = item.quantity,
                 value = VendorLedgerMath.round2(item.value),

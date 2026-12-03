@@ -27,10 +27,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.Button
@@ -898,8 +896,6 @@ fun ReportsScreen(
                                     .height(48.dp)
                                     .testTag("export_monthly_pdf_button")
                             ) {
-                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
                                 Text("Share Report PDF", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
 
@@ -1346,8 +1342,6 @@ private fun ExportCsvRow(
                     .height(38.dp)
                     .testTag("${testTagPrefix}_save")
             ) {
-                Icon(Icons.Default.Download, contentDescription = "Save CSV", modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
                 Text("Save", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
             }
             Spacer(Modifier.width(6.dp))

@@ -776,7 +776,7 @@ class AdminController extends Controller
             'category' => 'Stock Purchase',
             'amount' => $total,
             'payment_method' => $expenseMethod,
-            'payee' => $vendorName !== '' ? $vendorName : (string) ($data['brand'] ?? ''),
+            'payee' => $vendorName !== '' ? $vendorName : (string) (($product->company ?? '') !== '' ? $product->company : ($data['brand'] ?? '')),
             'notes' => ($isRestock
                 ? "Auto-logged when restocking {$addedQty} units of {$productName} via product edit"
                 : "Auto-logged when adding {$addedQty} units of {$productName}")
@@ -1111,6 +1111,7 @@ class AdminController extends Controller
             'margin_mode' => ['nullable', 'string', 'in:PERCENT,FLAT'],
             'margin_value' => ['nullable', 'numeric', 'min:0'],
             'purchase_proof' => ['nullable', 'file', 'max:6144'],
+            'save_as_draft' => ['nullable', 'boolean'],
         ]);
 
         $this->purchaseImports->ensureTablesExist();
@@ -1124,6 +1125,18 @@ class AdminController extends Controller
         $retailPrice = $tiers['retail'];
         [$vendorId, $vendorName] = $this->productFormVendor($data);
 
+        // Brand and Company are a single field now (Company): Company
+        // wins, a legacy Brand value fills it when Company is empty, so
+        // no stored brand text is lost. The brand column stays in
+        // storage (sync carries it) but no form shows it anymore.
+        $company = trim((string) ($data['company'] ?? ''));
+        if ($company === '') {
+            $company = trim((string) ($data['brand'] ?? ''));
+        }
+        // Unsaved-work auto-draft: the form posts save_as_draft when it
+        // is closed with meaningful input. A draft posts NO accounting.
+        $saveAsDraft = $request->boolean('save_as_draft');
+
         $stockQty = (int) $data['stock_qty'];
         $productName = trim($data['name']);
         $adminId = $this->currentAdminId($request);
@@ -1135,7 +1148,7 @@ class AdminController extends Controller
             'business_id' => $data['business_id'],
             'name' => $productName,
             'brand' => (string) ($data['brand'] ?? ''),
-            'company' => (string) ($data['company'] ?? ''),
+            'company' => $company,
             'policy' => (string) ($data['policy'] ?? ''),
             'category' => $data['category'],
             'pack_size' => (string) ($data['pack_size'] ?? ''),
@@ -1159,6 +1172,9 @@ class AdminController extends Controller
             $productInsert['vendor_id'] = $vendorId;
             $productInsert['vendor_name'] = $vendorName;
         }
+        if ($saveAsDraft && Schema::hasColumn('products', 'is_draft')) {
+            $productInsert['is_draft'] = true;
+        }
         DB::table('products')->insert($productInsert);
 
         $actor = $this->audit->actorFromAdminSession($request);
@@ -1176,6 +1192,11 @@ class AdminController extends Controller
         );
 
         $savedProduct = DB::table('products')->where('id', $productId)->first();
+        if ($saveAsDraft) {
+            // A draft is not a purchase: no expense, no vendor movement.
+            return redirect()->route('admin.products')
+                ->with('success', 'Product saved as a Draft. Open it any time to complete it.');
+        }
         $proofPath = $this->storeProofUpload($request, 'purchase_proof');
         $loggedExpenseMsg = $this->recordProductPurchaseAccounting(
             $request,
@@ -1216,6 +1237,7 @@ class AdminController extends Controller
             'margin_mode' => ['nullable', 'string', 'in:PERCENT,FLAT'],
             'margin_value' => ['nullable', 'numeric', 'min:0'],
             'purchase_proof' => ['nullable', 'file', 'max:6144'],
+            'save_as_draft' => ['nullable', 'boolean'],
         ]);
 
         $this->purchaseImports->ensureTablesExist();
@@ -1226,11 +1248,26 @@ class AdminController extends Controller
         $tiers = $this->productFormTierPrices($data, $purchasePrice);
         [$vendorId, $vendorName] = $this->productFormVendor($data);
 
+        // Single Company field (see storeProduct): Company wins, then a
+        // submitted legacy Brand, then the stored Brand of the product
+        // being edited. The stored brand itself is preserved untouched
+        // when the form sends none (the form has no Brand input anymore).
+        $company = trim((string) ($data['company'] ?? ''));
+        if ($company === '') {
+            $company = trim((string) ($data['brand'] ?? ''));
+        }
+        if ($company === '' && $oldProduct) {
+            $company = trim((string) ($oldProduct->brand ?? ''));
+        }
+        $saveAsDraft = $request->boolean('save_as_draft');
+
         $prodUpdate = [
             'business_id' => $data['business_id'],
             'name' => trim($data['name']),
-            'brand' => (string) ($data['brand'] ?? ''),
-            'company' => (string) ($data['company'] ?? ''),
+            'brand' => array_key_exists('brand', $data)
+                ? (string) $data['brand']
+                : (string) ($oldProduct->brand ?? ''),
+            'company' => $company,
             'policy' => (string) ($data['policy'] ?? ''),
             'category' => $data['category'],
             'pack_size' => (string) ($data['pack_size'] ?? ''),
@@ -1268,28 +1305,59 @@ class AdminController extends Controller
             $newProduct
         );
 
-        // Saving a DRAFT product through this form completes the import
-        // line: the shared approval path activates the product and posts
-        // the Stock Purchase expense + vendor payable exactly once.
-        if ($oldProduct && !empty($oldProduct->is_draft)) {
+        $wasDraft = $oldProduct && !empty($oldProduct->is_draft);
+        if ($wasDraft && $saveAsDraft) {
+            // The form was closed without Save on a draft: the values
+            // above are persisted and it STAYS a draft. Nothing posts.
+            return redirect()->route('admin.products')
+                ->with('success', 'Draft saved. It stays a Draft until you open it and complete it.');
+        }
+
+        // Saving a DRAFT product through this form completes it. An
+        // IMPORT draft completes through its pending line: the shared
+        // approval path activates the product and posts the Stock
+        // Purchase expense + vendor payable exactly once. A MANUAL draft
+        // (unsaved form work, no import line) is simply activated here
+        // and then runs the normal accounting below on its FULL form
+        // quantity, exactly like a fresh product add.
+        $completingManualDraft = false;
+        if ($wasDraft) {
+            $hasPendingLine = DB::table('purchase_import_items')
+                ->where('product_id', $id)
+                ->where('is_deleted', false)
+                ->where('status', 'PENDING')
+                ->exists();
+            if ($hasPendingLine) {
+                $finalize = $this->purchaseImports->finalizeDraftProduct(
+                    $id,
+                    $this->audit->actorFromAdminSession($request)
+                );
+                if (($finalize['ok'] ?? false) === true) {
+                    return redirect()->route('admin.products')
+                        ->with('success', 'Product completed and activated. ' . (string) ($finalize['message'] ?? ''));
+                }
+                return redirect()->route('admin.products')
+                    ->with('error', 'Product saved, but completing the import line failed: ' . (string) ($finalize['message'] ?? 'unknown error'));
+            }
             $finalize = $this->purchaseImports->finalizeDraftProduct(
                 $id,
                 $this->audit->actorFromAdminSession($request)
             );
-            if (($finalize['ok'] ?? false) === true) {
+            if (($finalize['ok'] ?? false) !== true) {
                 return redirect()->route('admin.products')
-                    ->with('success', 'Product completed and activated. ' . (string) ($finalize['message'] ?? ''));
+                    ->with('error', 'Product saved, but activating the draft failed: ' . (string) ($finalize['message'] ?? 'unknown error'));
             }
-            return redirect()->route('admin.products')
-                ->with('error', 'Product saved, but completing the import line failed: ' . (string) ($finalize['message'] ?? 'unknown error'));
+            $completingManualDraft = true;
         }
 
         // Manual purchase accounting for the ADDED quantity only, exactly
-        // like the app editor (draft completions skip this: the import
+        // like the app editor (import-line completions skip this: the
         // approval path above already posted their money, exactly once).
-        $addedQty = $oldProduct
-            ? max(0, (int) $data['stock_qty'] - (int) $oldProduct->stock_qty)
-            : (int) $data['stock_qty'];
+        $addedQty = $completingManualDraft
+            ? (int) $data['stock_qty']
+            : ($oldProduct
+                ? max(0, (int) $data['stock_qty'] - (int) $oldProduct->stock_qty)
+                : (int) $data['stock_qty']);
         $proofPath = $this->storeProofUpload($request, 'purchase_proof');
         $accountingMsg = $this->recordProductPurchaseAccounting(
             $request,

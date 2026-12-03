@@ -903,8 +903,31 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
             }
+            // Completing a MANUAL draft (a product the Add Product form
+            // auto-saved as a draft when it was left unsaved; it has no
+            // import line, or the import block above would have returned):
+            // this save IS the normal product-add save. The draft's stock
+            // was never live, so the FULL form quantity counts as newly
+            // added stock for the settlement / expense posting below, and
+            // the product goes active now.
+            val completedProduct = if (enriched.isDraft) {
+                val flipped = enriched.copy(isDraft = false)
+                repository.saveProduct(
+                    product = flipped,
+                    performedById = actor.userId,
+                    performedByName = actor.userName
+                )
+                flipped
+            } else {
+                enriched
+            }
+            val effectiveAddedQty = if (completedProduct !== enriched) {
+                completedProduct.stockQty.coerceAtLeast(0)
+            } else {
+                addedQty
+            }
             val currency = business.resolvedCurrency()
-            val totalPurchaseCost = addedQty * enriched.purchasePrice
+            val totalPurchaseCost = effectiveAddedQty * enriched.purchasePrice
             val effectiveSettlement = if (enriched.vendorId.isNotBlank() && totalPurchaseCost > 0.0) {
                 vendorSettlementMode
             } else {
@@ -916,11 +939,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     vendorId = enriched.vendorId,
                     productId = enriched.id,
                     productName = enriched.name,
-                    quantity = addedQty,
+                    quantity = effectiveAddedQty,
                     unitCost = enriched.purchasePrice,
                     settlementMode = effectiveSettlement,
                     paymentMethod = purchasePaymentMethod,
-                    notes = "$addedQty units x ${Formatters.formatPkr(enriched.purchasePrice, currency)}",
+                    notes = "$effectiveAddedQty units x ${Formatters.formatPkr(enriched.purchasePrice, currency)}",
                     proofImagePath = purchaseProofPath,
                     performedById = actor.userId,
                     performedByName = actor.userName
@@ -938,8 +961,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     category = ExpenseCategory.STOCK_PURCHASE.label,
                     amount = totalPurchaseCost,
                     paymentMethod = resolvedExpenseMethod,
-                    payee = enriched.vendorName.ifBlank { enriched.brand }.trim(),
-                    notes = "$addedQty units x ${Formatters.formatPkr(enriched.purchasePrice, currency)}" +
+                    payee = enriched.vendorName.ifBlank { enriched.company.ifBlank { enriched.brand } }.trim(),
+                    notes = "$effectiveAddedQty units x ${Formatters.formatPkr(enriched.purchasePrice, currency)}" +
                         if (effectiveSettlement == VendorPurchaseSettlementMode.VENDOR_ACCOUNT) " (Settled via Vendor Balance)" else "",
                     proofImagePath = purchaseProofPath,
                     expenseDateMillis = System.currentTimeMillis()
@@ -952,6 +975,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 emitMessage("Saved ${enriched.name}")
             }
+            triggerAutoSyncIfEnabled()
+        }
+    }
+
+    /**
+     * Persists an Add/Edit Product form that was left WITHOUT Save as a
+     * DRAFT product, so the entered work is not lost: it lands in the
+     * Products list with the Draft badge, posts nothing, and is not
+     * sellable. Completing it later goes through saveProduct, which
+     * treats the save as a normal product add (see the manual-draft
+     * completion block there). Plain repository upsert on purpose: no
+     * expense and no vendor movement may happen for a draft.
+     */
+    fun saveManualDraft(product: ProductEntity) {
+        viewModelScope.launch {
+            val actor = authSession.value
+            repository.saveProduct(
+                product = product.copy(isDraft = true),
+                performedById = actor.userId,
+                performedByName = actor.userName
+            )
+            emitMessage("Kept as a Draft in Products - open it any time to complete it")
             triggerAutoSyncIfEnabled()
         }
     }

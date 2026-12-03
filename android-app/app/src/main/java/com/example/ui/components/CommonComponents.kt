@@ -40,7 +40,6 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -591,12 +590,6 @@ fun EditableTagListEditor(
                         .height(50.dp)
                         .testTag("${testTagPrefix}_add_btn")
                 ) {
-                    Icon(
-                        imageVector = if (isEditing) Icons.Default.Check else Icons.Default.Add,
-                        contentDescription = if (isEditing) "Update" else "Add",
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
                     Text(
                         text = if (isEditing) "Update" else "Add",
                         style = MaterialTheme.typography.labelLarge,
@@ -865,8 +858,6 @@ fun EmptyStateCard(
                     onClick = onAction,
                     modifier = Modifier.testTag(actionTestTag)
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
                     Text(actionLabel, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -985,8 +976,6 @@ fun BusinessSwitcherSheet(
                             .weight(1f)
                             .testTag("sheet_add_business_button")
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
                         Text("Add Business", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(shape = RoundedCornerShape(12.dp), 
@@ -998,8 +987,6 @@ fun BusinessSwitcherSheet(
                             .weight(1f)
                             .testTag("sheet_manage_businesses_button")
                     ) {
-                        Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
                         Text("Customize", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }

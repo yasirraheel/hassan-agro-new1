@@ -766,6 +766,7 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                     pendingRestockProduct = null
                                 },
                                 onSaveProduct = viewModel::saveProduct,
+                                onSaveManualDraft = viewModel::saveManualDraft,
                                 onRestockProduct = viewModel::restockProduct,
                                 onDeleteProduct = viewModel::deleteProduct,
                                 onSaveVendor = viewModel::saveVendor,

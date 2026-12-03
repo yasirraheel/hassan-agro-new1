@@ -22,9 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -156,8 +154,6 @@ fun CustomersTabContent(
                     .height(48.dp)
                     .testTag("add_customer_button")
             ) {
-                Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(5.dp))
                 Text("Add", maxLines = 1, softWrap = false)
             }
         }
@@ -429,8 +425,6 @@ private fun CustomerDirectoryCard(
                             .height(36.dp)
                             .testTag("bill_customer_${customer.id}")
                     ) {
-                        Icon(Icons.Default.PointOfSale, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
                         Text("New Bill", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                     }
                 }
@@ -443,8 +437,6 @@ private fun CustomerDirectoryCard(
                         .height(36.dp)
                         .testTag("edit_customer_${customer.id}")
                 ) {
-                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(5.dp))
                     Text("Edit", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 }
                 Spacer(Modifier.width(6.dp))
@@ -458,8 +450,6 @@ private fun CustomerDirectoryCard(
                         .height(36.dp)
                         .testTag("delete_customer_${customer.id}")
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(5.dp))
                     Text("Delete", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 }
             }

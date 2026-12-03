@@ -4,7 +4,7 @@
 @section('content')
 <div class="toolbar" style="justify-content:space-between;">
     <form method="GET" action="{{ route('admin.products') }}" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; flex:1;">
-        <input class="input" name="q" value="{{ $search }}" placeholder="Search product, brand, SKU, batch, admin..." style="max-width:300px;">
+        <input class="input" name="q" value="{{ $search }}" placeholder="Search product, company, SKU, batch, admin..." style="max-width:300px;">
         <select name="filter" onchange="this.form.submit()" style="width:auto;">
             <option value="all" {{ $filter === 'all' ? 'selected' : '' }}>All Stock</option>
             <option value="low" {{ $filter === 'low' ? 'selected' : '' }}>Low Stock</option>
@@ -53,8 +53,7 @@
                             @if($p->pack_size)<span class="badge badge-gray" style="margin-left:4px;">{{ $p->pack_size }}</span>@endif
                             <div style="font-size:12px; color:var(--muted);">
                                 {{ $bizMap[$p->business_id]->name ?? 'Business' }}
-                                @if($p->brand) · {{ $p->brand }} @endif
-                                @if(!empty($p->company ?? '')) · {{ $p->company }} @endif
+                                @if(!empty($p->company ?? '')) · {{ $p->company }} @elseif($p->brand) · {{ $p->brand }} @endif
                                 @if($p->batch_number) · {{ $p->batch_number }} @endif
                                 @if($p->barcode) · SKU: {{ $p->barcode }} @endif
                             </div>
@@ -152,7 +151,7 @@
     <div class="modal">
         <div class="card-header">
             <h2 class="card-title" id="prodModalTitle">Add Product</h2>
-            <button type="button" class="btn btn-sm" onclick="closeModal('productModal')">✕</button>
+            <button type="button" class="btn btn-sm" onclick="closeProductModal()">✕</button>
         </div>
         <form id="prodForm" method="POST" action="{{ route('admin.products.store') }}" enctype="multipart/form-data">
             @csrf
@@ -171,20 +170,16 @@
                     <input class="input" name="name" id="prod_name" required placeholder="Enter item name">
                 </div>
                 <div class="field">
-                    <label>Brand / Company</label>
-                    <input class="input" name="brand" id="prod_brand">
+                    <label>Company</label>
+                    <input class="input" name="company" id="prod_company">
                 </div>
                 <div class="field">
                     <label id="prod_pack_label">Unit / Size</label>
                     <input class="input" name="pack_size" id="prod_pack">
                 </div>
                 <div class="field form-full">
-                    <label>Company</label>
-                    <input class="input" name="company" id="prod_company">
-                </div>
-                <div class="field form-full">
                     <label>Policy</label>
-                    <textarea class="input" name="policy" id="prod_policy" rows="2"></textarea>
+                    <input class="input" name="policy" id="prod_policy">
                     <div style="font-size:11.5px; color:var(--muted); margin-top:3px;">Internal only - never printed on customer invoices</div>
                 </div>
                 <div class="field form-full">
@@ -314,7 +309,7 @@
                 </div>
             </div>
             <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:18px;">
-                <button type="button" class="btn" onclick="closeModal('productModal')">Cancel</button>
+                <button type="button" class="btn" onclick="closeProductModal()">Cancel</button>
                 <button type="submit" class="btn btn-primary" id="prod_save_btn">Save Product</button>
             </div>
         </form>
@@ -677,8 +672,9 @@ function openProductModal(p = null) {
         document.getElementById('prod_biz').value = p.business_id;
         applyBusinessFormData();
         document.getElementById('prod_name').value = p.name || '';
-        document.getElementById('prod_brand').value = p.brand || '';
-        document.getElementById('prod_company').value = p.company || '';
+        // One Company field: the stored Company wins, a legacy stored
+        // Brand fills it when Company is empty (nothing is lost).
+        document.getElementById('prod_company').value = p.company || p.brand || '';
         document.getElementById('prod_policy').value = p.policy || '';
         document.getElementById('prod_pack').value = p.pack_size || '';
         const catSel = document.getElementById('prod_cat');
@@ -731,7 +727,43 @@ function openProductModal(p = null) {
     }
     autoCalcTierPrices(false);
     updateStockPurchaseSummary();
+    // Unsaved-work tracking starts clean on every open; whether the form
+    // was opened on a draft decides what closing without Save does.
+    prodFormDirty = false;
+    prodEditingDraft = !!(p && p.is_draft);
     openModal('productModal');
+}
+
+// Unsaved work becomes a DRAFT, never vanishes (same rule as the app):
+// closing the Add Product form with meaningful input submits it with
+// save_as_draft, which stores a draft product and posts nothing. The
+// panel form validates a product name on every save path, so a name is
+// required for the auto-draft; an untouched form, or an edit of an
+// ACTIVE product, closes silently as before.
+let prodFormDirty = false;
+let prodEditingDraft = false;
+document.getElementById('prodForm')?.addEventListener('input', function () { prodFormDirty = true; });
+document.getElementById('prodForm')?.addEventListener('change', function () { prodFormDirty = true; });
+
+function closeProductModal() {
+    const form = document.getElementById('prodForm');
+    const name = (document.getElementById('prod_name')?.value || '').trim();
+    const isCreate = (document.getElementById('prodMethod')?.value || 'POST') === 'POST';
+    if (form && prodFormDirty && name !== '' && (isCreate || prodEditingDraft)) {
+        let flag = form.querySelector('input[name="save_as_draft"]');
+        if (!flag) {
+            flag = document.createElement('input');
+            flag.type = 'hidden';
+            flag.name = 'save_as_draft';
+            form.appendChild(flag);
+        }
+        flag.value = '1';
+        // requestSubmit (not form.submit) so the layout's submit handler
+        // still syncs the custom dropdowns into the real selects first.
+        form.requestSubmit();
+        return;
+    }
+    closeModal('productModal');
 }
 
 function updateRestockTotal() {

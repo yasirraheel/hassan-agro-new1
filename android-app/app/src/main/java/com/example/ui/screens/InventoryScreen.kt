@@ -9,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,17 +27,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.AssignmentReturn
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.AutoFixHigh
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -112,6 +108,7 @@ fun InventoryScreen(
     pendingRestockProduct: ProductEntity?,
     onClearScanPrompts: () -> Unit,
     onSaveProduct: (ProductEntity, Boolean, String, VendorPurchaseSettlementMode, String?) -> Unit,
+    onSaveManualDraft: (ProductEntity) -> Unit = {},
     onRestockProduct: (String, Int, String, Long, Double?, Boolean, String, String?, String?, VendorPurchaseSettlementMode, String?) -> Unit,
     onDeleteProduct: (String) -> Unit,
     onSaveVendor: (VendorEntity) -> Unit,
@@ -284,39 +281,21 @@ fun InventoryScreen(
                                 .height(48.dp)
                                 .testTag("inventory_scan_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.QrCodeScanner,
-                                contentDescription = stringResource(R.string.cd_scan_barcode),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
                             Text("Scan", maxLines = 1, softWrap = false)
                         }
-                    }
-
-                    // CSV purchase import: an upload action only. The file
-                    // picker opens directly; the drafts it creates appear
-                    // in this Products list with a Draft badge.
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.End
-                    ) {
+                        // CSV purchase import shares the search row (it used
+                        // to take a whole row of its own, pushing the product
+                        // list down). Upload only: the file picker opens
+                        // directly and the drafts appear in this list with a
+                        // Draft badge.
                         OutlinedButton(
                             onClick = launchCsvPicker,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier
-                                .height(40.dp)
+                                .height(48.dp)
                                 .testTag("inventory_import_csv_button")
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.UploadFile,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
                             Text("Import CSV", maxLines = 1, softWrap = false)
                         }
                     }
@@ -464,6 +443,7 @@ fun InventoryScreen(
                 editingProduct = null
                 onClearScanPrompts()
             },
+            onAbandonDraft = onSaveManualDraft,
             onDismiss = {
                 showAddProductSheet = false
                 editingProduct = null
@@ -535,6 +515,7 @@ fun InventoryScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProductStockCard(
     business: BusinessEntity,
@@ -577,7 +558,7 @@ private fun ProductStockCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = listOf(product.brand, product.category, product.vendorName.takeIf { it.isNotBlank() }?.let { "Vendor: $it" } ?: "")
+                        text = listOf(product.company.ifBlank { product.brand }, product.category, product.vendorName.takeIf { it.isNotBlank() }?.let { "Vendor: $it" } ?: "")
                             .filter { it.isNotBlank() }
                             .joinToString(" | "),
                         style = MaterialTheme.typography.bodySmall,
@@ -591,15 +572,16 @@ private fun ProductStockCard(
                     // its stock figure, but not sellable until completed.
                     Spacer(Modifier.width(8.dp))
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = LocalSemanticColors.current.warningBg
+                        shape = RoundedCornerShape(8.dp),
+                        color = LocalSemanticColors.current.warningBg,
+                        border = BorderStroke(1.dp, LocalSemanticColors.current.warningFg.copy(alpha = 0.55f))
                     ) {
                         Text(
-                            text = "Draft",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "DRAFT",
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = LocalSemanticColors.current.warningFg,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                             maxLines = 1,
                             softWrap = false
                         )
@@ -669,21 +651,22 @@ private fun ProductStockCard(
             }
 
             Spacer(Modifier.height(8.dp))
-            Row(
+            // FlowRow: on narrow cards the four action buttons overflow a
+            // plain Row and the last one (Delete) gets crushed; wrapping
+            // keeps every button whole, right-aligned per line.
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (product.stockQty > 0) {
-                    OutlinedButton(shape = RoundedCornerShape(12.dp), 
+                    OutlinedButton(shape = RoundedCornerShape(12.dp),
                         onClick = onReturnStock,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
                             .height(34.dp)
                             .testTag("product_return_btn_${product.id}")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.AssignmentReturn, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
                         Text("Return", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                     }
                     Spacer(Modifier.width(6.dp))
@@ -693,8 +676,6 @@ private fun ProductStockCard(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier.height(34.dp)
                 ) {
-                    Icon(Icons.Default.AddBox, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
                     Text("Restock", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 }
                 Spacer(Modifier.width(6.dp))
@@ -705,8 +686,6 @@ private fun ProductStockCard(
                         .height(34.dp)
                         .testTag("product_edit_btn_${product.id}")
                 ) {
-                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
                     Text("Edit", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 }
                 Spacer(Modifier.width(6.dp))
@@ -719,8 +698,6 @@ private fun ProductStockCard(
                         .height(34.dp)
                         .testTag("product_delete_btn_${product.id}")
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
                     Text("Delete", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 }
             }
@@ -766,6 +743,7 @@ private fun ProductEditorDialog(
     onQuickAddVendor: (VendorEntity) -> Unit,
     onSaveProofImage: suspend (String, Uri) -> String?,
     onSave: (ProductEntity, Boolean, String, VendorPurchaseSettlementMode, String?) -> Unit,
+    onAbandonDraft: (ProductEntity) -> Unit,
     onDismiss: () -> Unit
 ) {
     val defaultExpiry = remember { System.currentTimeMillis() + TimeUnit.DAYS.toMillis(365) }
@@ -780,8 +758,13 @@ private fun ProductEditorDialog(
     val semantic = LocalSemanticColors.current
 
     var name by remember { mutableStateOf(existing?.name ?: "") }
-    var brand by remember { mutableStateOf(existing?.brand ?: "") }
-    var company by remember { mutableStateOf(existing?.company ?: "") }
+    // Brand and Company are ONE field (Company): the editor opens with
+    // the stored Company, falling back to a legacy stored Brand so old
+    // products keep showing their text. Brand itself is no longer an
+    // input anywhere; its stored value is preserved on save.
+    var company by remember {
+        mutableStateOf(existing?.company?.takeIf { it.isNotBlank() } ?: existing?.brand ?: "")
+    }
     var policy by remember { mutableStateOf(existing?.policy ?: "") }
     var selectedVendorId by remember { mutableStateOf(existing?.vendorId ?: "") }
     var selectedVendorName by remember { mutableStateOf(existing?.vendorName ?: "") }
@@ -873,10 +856,65 @@ private fun ProductEditorDialog(
         applyAutoSuggestions(forceAll = false)
     }
 
+    // Unsaved-work rule: leaving this form without Save must not lose
+    // what was typed. A NEW product with anything meaningful entered, or
+    // an existing DRAFT being edited, is persisted back as a draft (same
+    // is_draft flag and Draft badge as import drafts, no posting, not
+    // sellable). An untouched new form creates nothing, and leaving an
+    // ACTIVE product's edit changes nothing. Every exit path (close
+    // button, system back) funnels through FormScreenDialog's onDismiss,
+    // so this one wrapper covers them all.
+    val buildAbandonedDraft: () -> ProductEntity? = {
+        val editingDraft = existing?.isDraft == true
+        if (existing != null && !editingDraft) {
+            null
+        } else {
+            val meaningful = name.isNotBlank() || purchasePrice.isNotBlank() ||
+                company.isNotBlank() || packSize.isNotBlank() ||
+                batchNumber.isNotBlank() || barcode.isNotBlank() ||
+                policy.isNotBlank() || selectedVendorId.isNotBlank() ||
+                (stockQty.toIntOrNull() ?: 0) > 0
+            if (existing == null && !meaningful) {
+                null
+            } else {
+                (existing ?: ProductEntity(
+                    businessId = business.id,
+                    name = name.trim(),
+                    expiryDateMillis = expiryMillis
+                )).copy(
+                    businessId = business.id,
+                    name = name.trim().ifBlank { existing?.name ?: "Untitled product" },
+                    brand = existing?.brand ?: "",
+                    company = company.trim(),
+                    policy = policy.trim(),
+                    vendorId = selectedVendorId,
+                    vendorName = selectedVendorName,
+                    category = category,
+                    packSize = packSize.trim(),
+                    barcode = barcode.trim(),
+                    batchNumber = batchNumber.trim(),
+                    expiryDateMillis = expiryMillis,
+                    stockQty = stockQty.toIntOrNull() ?: 0,
+                    lowStockThreshold = lowStock.toIntOrNull() ?: 10,
+                    purchasePrice = purchasePrice.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
+                    mrpPrice = mrpPrice.toDoubleOrNull() ?: 0.0,
+                    distributorPrice = distPrice.toDoubleOrNull() ?: 0.0,
+                    wholesalerPrice = whlsPrice.toDoubleOrNull() ?: 0.0,
+                    retailPrice = retailPrice.toDoubleOrNull() ?: 0.0,
+                    isDraft = true
+                )
+            }
+        }
+    }
+    val handleDismiss: () -> Unit = {
+        buildAbandonedDraft()?.let(onAbandonDraft)
+        onDismiss()
+    }
+
     FormScreenDialog(
         title = if (existing == null) "Add Product" else "Edit Product",
         subtitle = business.name,
-        onDismiss = onDismiss,
+        onDismiss = handleDismiss,
         bottomBar = {
             Button(shape = RoundedCornerShape(12.dp), 
                 onClick = {
@@ -905,7 +943,7 @@ private fun ProductEditorDialog(
                     )).copy(
                         businessId = business.id,
                         name = name.trim(),
-                        brand = brand.trim(),
+                        brand = existing?.brand ?: "",
                         company = company.trim(),
                         policy = policy.trim(),
                         vendorId = selectedVendorId,
@@ -953,11 +991,13 @@ private fun ProductEditorDialog(
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
-                value = brand,
-                onValueChange = { brand = it },
-                label = { Text("Brand / Company", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                value = company,
+                onValueChange = { company = it },
+                label = { Text("Company", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("product_company_input")
             )
             OutlinedTextField(
                 value = packSize,
@@ -967,16 +1007,6 @@ private fun ProductEditorDialog(
                 modifier = Modifier.weight(1f)
             )
         }
-
-        OutlinedTextField(
-            value = company,
-            onValueChange = { company = it },
-            label = { Text("Company", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("product_company_input")
-        )
 
         OutlinedTextField(
             value = policy,
@@ -989,7 +1019,10 @@ private fun ProductEditorDialog(
                     overflow = TextOverflow.Ellipsis
                 )
             },
-            minLines = 2,
+            // Single-line like every other field in this form: the policy
+            // is a one-line value, and minLines made its box render far
+            // taller than the neighbouring fields.
+            singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("product_policy_input")
@@ -1056,8 +1089,6 @@ private fun ProductEditorDialog(
                     .height(48.dp)
                     .testTag("product_expiry_date_button")
             ) {
-                Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
                 Text(
                     text = "Expiry Date: ${Formatters.formatDate(expiryMillis)}",
                     maxLines = 1,
@@ -1266,7 +1297,13 @@ private fun ProductEditorDialog(
                             ownerMarginText = it
                             applyAutoSuggestions(forceAll = false)
                         },
-                        label = {
+                        // No floating label on this one field: it sits in a
+                        // row with the Profit % / Flat pills, and a full
+                        // labelled field towered over them. The placeholder
+                        // carries the same words, the box is capped at pill
+                        // height, and the helper sentence under the row
+                        // still explains the margin.
+                        placeholder = {
                             Text(
                                 if (marginMode == "FLAT") "Min Profit ($currency)" else "Min Margin (%)",
                                 maxLines = 1,
@@ -1277,6 +1314,7 @@ private fun ProductEditorDialog(
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
+                            .height(48.dp)
                             .testTag("owner_margin_input")
                     )
                 }
@@ -1655,8 +1693,6 @@ private fun QuickRestockDialog(
                     .fillMaxWidth()
                     .height(48.dp)
             ) {
-                Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
                 Text(
                     text = "Expiry: ${Formatters.formatDate(expiryMillis)}",
                     maxLines = 1,

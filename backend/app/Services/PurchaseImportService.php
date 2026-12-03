@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -123,6 +124,25 @@ class PurchaseImportService
         }
 
         $this->tablesEnsured = true;
+    }
+
+    /**
+     * Default expiry for a product created by a CSV import: the CSV has
+     * no expiry column, so the product gets the import date plus one
+     * year (same calendar day, next year) - never 0, which renders as
+     * 1970. Computed through the same date-string + end-of-day
+     * conversion the product form uses (AdminController::
+     * productFormExpiryMs), so an imported draft's stored expiry is
+     * indistinguishable from a form-picked date.
+     */
+    private function defaultImportExpiryMs(int $importMs): int
+    {
+        $date = Carbon::createFromTimestampMs($importMs)
+            ->setTimezone(config('app.timezone'))
+            ->addYear()
+            ->format('Y-m-d');
+
+        return Carbon::parse($date)->endOfDay()->getTimestampMs();
     }
 
     public static function costPerUnit(int $quantity, float $value): float
@@ -315,7 +335,12 @@ class PurchaseImportService
             'product_name' => trim((string) ($row['product_name'] ?? '')),
             'pack_size' => trim((string) ($row['pack_size'] ?? '')),
             'brand' => trim((string) ($row['brand'] ?? '')),
-            'company' => trim((string) ($row['company'] ?? '')),
+            // Brand and Company are one field now (Company): the Company
+            // column wins, a Brand-only row lands in Company, so no brand
+            // text is ever lost.
+            'company' => trim((string) ($row['company'] ?? '')) !== ''
+                ? trim((string) ($row['company'] ?? ''))
+                : trim((string) ($row['brand'] ?? '')),
             'batch_number' => trim((string) ($row['batch_number'] ?? '')),
             'quantity' => $qty,
             'value' => $value,
@@ -392,7 +417,7 @@ class PurchaseImportService
             'pack_size' => (string) $itemRow['pack_size'],
             'barcode' => '',
             'batch_number' => (string) $itemRow['batch_number'],
-            'expiry_date_millis' => 0,
+            'expiry_date_millis' => $this->defaultImportExpiryMs($now),
             'stock_qty' => $qty,
             'low_stock_threshold' => 10,
             'purchase_price' => $cost,
@@ -971,7 +996,13 @@ class PurchaseImportService
                     'pack_size' => (string) $item->pack_size,
                     'barcode' => '',
                     'batch_number' => (string) $item->batch_number,
-                    'expiry_date_millis' => 0,
+                    // Same import default as a materialized draft: the
+                    // line's import date plus one year, never 1970.
+                    'expiry_date_millis' => $this->defaultImportExpiryMs(
+                        (int) ($item->created_at_ms ?? 0) > 0
+                            ? (int) $item->created_at_ms
+                            : ((int) ($import->created_at_ms ?? 0) > 0 ? (int) $import->created_at_ms : $now)
+                    ),
                     'stock_qty' => $qty,
                     'low_stock_threshold' => 10,
                     'purchase_price' => $cost,
@@ -1016,11 +1047,14 @@ class PurchaseImportService
             $expenseRow = [
                 'id' => $expenseId,
                 'business_id' => $businessId,
-                'title' => "Stock Purchase: {$item->product_name}",
+                // Same title the normal product-form purchase posts
+                // (AdminController::recordProductPurchaseAccounting), so a
+                // completed import is indistinguishable from a manual add.
+                'title' => "Stock Purchase: {$item->product_name} ({$qty} × " . number_format($cost, 2) . ')',
                 'category' => 'Stock Purchase',
                 'amount' => $value,
                 'payment_method' => 'Vendor Account',
-                'payee' => $vendorName !== '' ? $vendorName : (string) $item->brand,
+                'payee' => $vendorName !== '' ? $vendorName : (string) ($item->company ?: $item->brand),
                 'notes' => "{$qty} units x " . number_format($cost, 2) . ' (Settled via Vendor Balance) · CSV Import',
                 'performed_by_id' => (string) ($actor['id'] ?? ''),
                 'performed_by_name' => (string) ($actor['name'] ?? 'Admin'),

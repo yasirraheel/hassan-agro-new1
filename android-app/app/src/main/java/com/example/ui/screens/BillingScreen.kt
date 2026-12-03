@@ -26,19 +26,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PauseCircleOutline
-import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PointOfSale
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
@@ -284,12 +277,6 @@ fun BillingScreen(
                                 .height(48.dp)
                                 .testTag("billing_scan_product_button")
                         ) {
-                            Icon(
-                                Icons.Default.QrCodeScanner,
-                                contentDescription = stringResource(R.string.cd_scan_barcode),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(5.dp))
                             Text("Scan", maxLines = 1, softWrap = false)
                         }
                     }
@@ -375,8 +362,6 @@ fun BillingScreen(
                                     .height(34.dp)
                                     .testTag("pos_counter_new_customer_btn")
                             ) {
-                                Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(4.dp))
                                 Text("New", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                             }
                         }
@@ -534,8 +519,6 @@ fun BillingScreen(
                                     modifier = Modifier.testTag("pos_checkout_bar_button")
                                 ) {
                                     Text("Checkout", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                                    Spacer(Modifier.width(4.dp))
-                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
@@ -977,8 +960,6 @@ private fun SalesInvoiceCard(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier.height(34.dp)
                 ) {
-                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
                     Text("PDF / Share", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                 }
                 if (hasProofImage) {
@@ -989,8 +970,6 @@ private fun SalesInvoiceCard(
                             .height(34.dp)
                             .testTag("invoice_view_proof_${inv.id}")
                     ) {
-                        Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
                         Text("Proof", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                     }
                 }
@@ -1000,8 +979,6 @@ private fun SalesInvoiceCard(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
-                        Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
                         Text("Collect", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                     }
                 }
@@ -1011,8 +988,6 @@ private fun SalesInvoiceCard(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
                         Text("Return", style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                     }
                 }
