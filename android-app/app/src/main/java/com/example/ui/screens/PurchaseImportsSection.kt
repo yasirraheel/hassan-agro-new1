@@ -139,7 +139,7 @@ fun PurchaseImportsTabContent(
             title = "Delete Purchase Draft?",
             itemLabel = target.vendorName.ifBlank { target.sourceLabel.ifBlank { "No Vendor" } },
             message = "This will delete this purchase import draft and all of its lines. Products, expenses and vendor transactions already created by approvals will not be changed.",
-            confirmText = "Delete Draft",
+            confirmText = "Delete",
             onConfirm = {
                 onDeleteImport(target.id)
                 if (selectedImportId == target.id) selectedImportId = null
@@ -408,7 +408,7 @@ private fun PurchaseImportDetailDialog(
             title = "Delete Item?",
             itemLabel = target.productName,
             message = "This will remove this pending line from the draft. Approved lines cannot be deleted.",
-            confirmText = "Delete Item",
+            confirmText = "Delete",
             onConfirm = { onDeleteItem(target.id) },
             onDismiss = { deleteItemTarget = null }
         )

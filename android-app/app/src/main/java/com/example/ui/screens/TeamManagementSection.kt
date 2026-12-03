@@ -631,7 +631,7 @@ private fun TeamUserEditorDialog(
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(
-                    if (existing == null) "Create Member Login" else "Save Changes",
+                    if (existing == null) "Create Login" else "Save Changes",
                     maxLines = 1,
                     softWrap = false
                 )

@@ -130,7 +130,7 @@
                 <label>Signing Cert SHA-256 (optional)</label>
                 <input class="input" type="text" name="cert_sha256" value="{{ old('cert_sha256') }}" placeholder="Optional 64-hex SHA-256 fingerprint">
             </div>
-            <button type="submit" class="btn btn-primary">Add Package &amp; Generate Key</button>
+            <button type="submit" class="btn btn-primary">Add Package</button>
         </form>
     </div>
 </div>

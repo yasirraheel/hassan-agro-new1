@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BusinessCenter
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MarkEmailRead
@@ -55,6 +56,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -133,20 +136,15 @@ fun LoginScreen(
         ) {
             // Brand header, Mizan style: plain, no gradient slab.
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
+                Image(
+                    painter = painterResource(id = R.drawable.img_hassan_agro_crest_1795112944140),
+                    contentDescription = null,
                     modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.BusinessCenter,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(27.dp)
-                    )
-                }
+                        .align(Alignment.CenterHorizontally)
+                        .size(72.dp)
+                        .clip(CircleShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                )
                 Text(
                     text = "Business Manager",
                     style = MaterialTheme.typography.headlineSmall,
@@ -155,9 +153,9 @@ fun LoginScreen(
                 )
                 Text(
                     text = if (selectedTab == 0)
-                        "Sign in with your Admin or Staff account to access your business."
+                        "Sign in with your Admin or Staff account."
                     else
-                        "Create your business workspace with your own theme colors & categories.",
+                        "Create your business workspace.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -293,7 +291,7 @@ fun LoginScreen(
                                 Text("Verifying...", maxLines = 1, softWrap = false)
                             } else {
                                 Text(
-                                    text = if (authState.otpFromLogin) "Verify & Sign In" else "Verify & Activate Business",
+                                    text = if (authState.otpFromLogin) "Verify" else "Verify",
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -343,7 +341,7 @@ fun LoginScreen(
                                 .testTag("auth_check_admin_verified_button")
                         ) {
                             Text(
-                                text = "Verified manually by Admin? Sign In Now",
+                                text = "Sign In Now",
                                 style = MaterialTheme.typography.labelMedium,
                                 maxLines = 1,
                                 softWrap = false
@@ -553,7 +551,7 @@ fun LoginScreen(
                             )
                         } else {
                             Text(
-                                text = if (selectedTab == 0) "Sign In to Business Manager" else "Create Business & Sign In",
+                                text = if (selectedTab == 0) "Sign In" else "Create Business",
                                 maxLines = 1,
                                 softWrap = false
                             )

@@ -116,7 +116,7 @@
     <div class="card">
         <div class="logo">BM</div>
         <h1>Business Manager Admin</h1>
-        <p>Sign in to manage businesses, themes, custom categories, roles, staff accounts, inventory, and sales.</p>
+        <p>Sign in to manage businesses, inventory and sales.</p>
 
         @if(session('error'))
             <div class="msg err">{{ session('error') }}</div>
@@ -133,7 +133,7 @@
             <label for="password">Password</label>
             <input id="password" type="password" name="password" placeholder="Enter admin password" required>
 
-            <button type="submit">Sign In to Admin Panel</button>
+            <button type="submit">Sign In</button>
         </form>
     </div>
 </body>

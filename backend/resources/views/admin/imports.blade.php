@@ -25,7 +25,7 @@
             <label>CSV File *</label>
             <input class="input" type="file" name="csv_file" accept=".csv,text/csv" required>
         </div>
-        <button type="submit" class="btn btn-primary">Upload &amp; Create Draft</button>
+        <button type="submit" class="btn btn-primary">Upload CSV</button>
     </form>
 </div>
 

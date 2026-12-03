@@ -44,8 +44,8 @@
     </div>
 
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <button type="button" class="btn" onclick="openReturnModal()">Return Stock to Supplier</button>
-        <button type="button" class="btn btn-primary" onclick="openVendorModal()">+ Create Vendor Account</button>
+        <button type="button" class="btn" onclick="openReturnModal()">Return Stock</button>
+        <button type="button" class="btn btn-primary" onclick="openVendorModal()">+ Add Vendor</button>
     </div>
 </div>
 
@@ -139,7 +139,7 @@
                     @empty
                         <tr>
                             <td colspan="6" style="text-align:center; padding:28px; color:var(--muted);">
-                                No vendor accounts yet. Click "+ Create Vendor Account" above or add one from the Android app.
+                                No vendor accounts yet. Click "+ Add Vendor" above or add one from the Android app.
                             </td>
                         </tr>
                     @endforelse
@@ -466,7 +466,7 @@
             </div>
             <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:18px;">
                 <button type="button" class="btn" onclick="closeModal('returnModal')">Cancel</button>
-                <button type="submit" class="btn btn-primary">Submit Return (Pending Approval)</button>
+                <button type="submit" class="btn btn-primary">Submit Return</button>
             </div>
         </form>
     </div>

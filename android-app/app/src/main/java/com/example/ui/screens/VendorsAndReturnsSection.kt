@@ -614,7 +614,7 @@ fun VendorsTabContent(
                         "Create vendor accounts to track advance balances, upload payment proofs, deduct stock purchases automatically, and manage supplier return credits."
                     else
                         "Try a different search keyword.",
-                    actionLabel = if (vendors.isEmpty()) "Add Vendor Account" else null,
+                    actionLabel = if (vendors.isEmpty()) "Add Vendor" else null,
                     onAction = if (vendors.isEmpty()) { { showAddDialog = true } } else null,
                     actionTestTag = "vendors_empty_add_btn"
                 )
@@ -695,7 +695,7 @@ fun VendorsTabContent(
             title = "Delete Vendor?",
             itemLabel = target.name,
             message = "This will archive ${target.name} from active vendors. All past ledger history and audit records remain safely recorded.",
-            confirmText = "Delete Vendor",
+            confirmText = "Delete",
             onConfirm = { onDeleteVendor(target.id) },
             onDismiss = { deleteTarget = null }
         )
@@ -924,7 +924,7 @@ fun VendorEditorDialog(
                     .height(50.dp)
                     .testTag("save_vendor_button")
             ) {
-                Text(if (existing == null) "Create Vendor Account" else "Update Vendor")
+                Text(if (existing == null) "Add Vendor" else "Update Vendor")
             }
         }
     ) {
@@ -1199,7 +1199,7 @@ private fun VendorLedgerDialog(
             ) {
                 Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Add Payment / Top-Up With Proof")
+                Text("Add Payment")
             }
         }
     ) {
@@ -1972,7 +1972,7 @@ fun StockReturnEditorDialog(
                     if (calc.netRefundAmount > 0.0)
                         "Submit Return (Pending ${Formatters.formatCompactPkr(calc.netRefundAmount, currency)})"
                     else
-                        "Submit Stock Return"
+                        "Submit Return"
                 )
             }
         }
@@ -2244,7 +2244,7 @@ private fun ApproveStockReturnDialog(
                     .height(50.dp)
                     .testTag("confirm_approve_return_btn")
             ) {
-                Text("Confirm Approval (${Formatters.formatCompactPkr(stockReturn.netRefundAmount, currency)})")
+                Text("Confirm Approval")
             }
         }
     ) {

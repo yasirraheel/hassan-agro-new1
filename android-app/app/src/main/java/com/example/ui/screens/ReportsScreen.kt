@@ -902,7 +902,7 @@ fun ReportsScreen(
                             ) {
                                 Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("Share Monthly Financial Report (PDF)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                Text("Share Report PDF", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
 
                             ExportCsvRow(

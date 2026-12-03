@@ -139,7 +139,7 @@
                                     <button type="submit" class="btn btn-sm btn-primary">Verify Email</button>
                                 </form>
                             @endif
-                            <button type="button" class="btn btn-sm" onclick='openBusinessModal(@json($bObj))'>Customize / Edit</button>
+                            <button type="button" class="btn btn-sm" onclick='openBusinessModal(@json($bObj))'>Edit</button>
                             @php
                                 $bCounts = $businessResetCounts[$b->id] ?? [
                                     'products' => 0, 'invoices' => 0, 'customers' => 0,
@@ -250,9 +250,9 @@
                                       data-confirm-title="Restore Full Business Backup"
                                       data-confirm-item="{{ $snap->business_name }} ({{ number_format((int) ($c['total'] ?? 0)) }} records)"
                                       data-confirm-message="All products, invoices, customers, expenses, vendors, ledger entries, and stock returns from this snapshot will be restored and synced back to mobile devices."
-                                      data-confirm-btn="Restore Full Business">
+                                      data-confirm-btn="Restore Business">
                                     @csrf
-                                    <button type="submit" class="btn btn-sm btn-primary">Restore Full Business</button>
+                                    <button type="submit" class="btn btn-sm btn-primary">Restore Business</button>
                                 </form>
                             @else
                                 <span style="font-size:12px; color:var(--muted);">Recovered</span>

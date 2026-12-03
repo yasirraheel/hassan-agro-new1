@@ -543,7 +543,7 @@ fun InventoryScreen(
             title = "Delete Product?",
             itemLabel = target.name,
             message = "This will remove the product (${target.stockQty} units in stock) from ${activeBusiness.name}'s inventory. Past invoices will remain intact.",
-            confirmText = "Delete Product",
+            confirmText = "Delete",
             onConfirm = { onDeleteProduct(target.id) },
             onDismiss = { deleteTargetProduct = null }
         )
@@ -920,7 +920,7 @@ private fun ProductEditorDialog(
                     .testTag("save_product_button")
             ) {
                 Text(
-                    text = if (existing == null) "Save to Inventory" else "Update Product",
+                    text = if (existing == null) "Save Product" else "Update Product",
                     maxLines = 1,
                     softWrap = false
                 )

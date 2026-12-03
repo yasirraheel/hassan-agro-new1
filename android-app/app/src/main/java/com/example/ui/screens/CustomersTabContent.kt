@@ -203,7 +203,7 @@ fun CustomersTabContent(
                         "Save dealers, shops, and regular buyers with their phone, preferred pricing tier, and Udhaar / credit ledger."
                     else
                         "Try searching with a different name, phone number, or filter.",
-                    actionLabel = if (customers.isEmpty()) "Add First Customer" else null,
+                    actionLabel = if (customers.isEmpty()) "Add Customer" else null,
                     onAction = if (customers.isEmpty()) { { showAddCustomer = true } } else null,
                     actionTestTag = "empty_add_customer_btn"
                 )

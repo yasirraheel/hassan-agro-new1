@@ -271,7 +271,7 @@ fun ProofImagePickerCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "Tap to attach bank transfer slip, receipt, or reference photo",
+                        text = "Tap to attach proof photo",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

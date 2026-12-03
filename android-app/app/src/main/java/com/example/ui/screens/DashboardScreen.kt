@@ -482,7 +482,7 @@ fun DashboardScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Manage Vendors >",
+                            text = "Manage Vendors",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
@@ -670,7 +670,7 @@ fun DashboardScreen(
                             "Add or scan products into ${activeBusiness.name}'s inventory, then create invoices with multi-tier pricing & WhatsApp PDF sharing."
                         else
                             "Switch the time period tag above (e.g. This Month or All Time) or start a new POS sale.",
-                        actionLabel = if (invoices.isEmpty()) "Scan First Product" else "New POS Sale",
+                        actionLabel = if (invoices.isEmpty()) "Scan Product" else "New POS Sale",
                         onAction = if (invoices.isEmpty()) onQuickScanStock else onQuickNewBill,
                         actionTestTag = "dashboard_empty_scan_btn"
                     )
@@ -984,7 +984,7 @@ private fun SaleQuickDetailDialog(
                     ) {
                         Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("View Payment Proof Photo", maxLines = 1, softWrap = false)
+                        Text("View Proof", maxLines = 1, softWrap = false)
                     }
                 }
 

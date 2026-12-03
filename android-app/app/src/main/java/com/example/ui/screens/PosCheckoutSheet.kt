@@ -201,7 +201,7 @@ fun PosCheckoutSheet(
                 ) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Complete Sale & Generate Receipt", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    Text("Complete Sale", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -909,7 +909,7 @@ fun CustomerPickerBottomSheet(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Switch back to Walk-in Customer",
+                            text = "Switch to Walk-in",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1359,7 +1359,7 @@ fun InvoiceShareDialog(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (isThermalImageMode) "Send Image on WhatsApp" else "Send PDF on WhatsApp",
+                        text = "Send on WhatsApp",
                         maxLines = 1,
                         softWrap = false
                     )

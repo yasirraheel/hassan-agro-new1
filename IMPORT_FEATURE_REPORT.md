@@ -122,3 +122,92 @@ Pushed after Asif's first live upload failed with "No valid rows found... 1 row(
 1. Pull and deploy the backend as usual (no new migration this round).
 2. Rebuild the Android app in Android Studio for the Import CSV button and parser fixes.
 3. Re-upload the CSV that failed; if it still fails, send the exact file so its structure can be inspected.
+
+## Round 3 (2026-12-03): short button labels, auth screens trimmed, crest on auth screens
+
+Labels-only pass across the app and the admin panel, at Asif's request: buttons carried long, wordy text (his example: the POS checkout button "Complete Sale & Generate Receipt"). No behavior, navigation or layout structure changed anywhere; the app Settings screens were left completely untouched because Asif had just confirmed them good. Production was not touched.
+
+### Auth (app LoginScreen + panel login page)
+- App sign-in subheading: "Sign in with your Admin or Staff account to access your business." -> "Sign in with your Admin or Staff account."
+- App create subheading: "Create your business workspace with your own theme colors & categories." -> "Create your business workspace."
+- App main button: "Sign In to Business Manager" -> "Sign In"
+- App main button: "Create Business & Sign In" -> "Create Business"
+- OTP button: "Verify & Sign In" -> "Verify"; "Verify & Activate Business" -> "Verify"
+- OTP link button: "Verified manually by Admin? Sign In Now" -> "Sign In Now"
+- Panel login button: "Sign In to Admin Panel" -> "Sign In"
+- Panel login subheading: "Sign in to manage businesses, themes, custom categories, roles, staff accounts, inventory, and sales." -> "Sign in to manage businesses, inventory and sales."
+- Kept as branding: the "Business Manager" app heading and the panel's "Business Manager Admin" heading (the product name, not a label).
+
+### Auth crest (separate from labels)
+- The generic briefcase icon (Icons.Default.BusinessCenter in a colored box) at the top of the app sign-in / create-business screens is replaced by the app's own crest artwork, the same drawable the splash screen uses (R.drawable.img_hassan_agro_crest_1795112944140), shown at 72dp, centered at the top, clipped to a circle with the same thin outline border the splash uses. Both auth screens share this one header, so both get the crest. The now-unused BusinessCenter import was removed.
+
+### App labels, before -> after
+POS / Checkout (PosCheckoutSheet, AppDialogsAndMedia):
+- "Complete Sale & Generate Receipt" -> "Complete Sale"
+- "Send Image on WhatsApp" / "Send PDF on WhatsApp" -> "Send on WhatsApp" (the icon still shows image vs PDF)
+- "Switch back to Walk-in Customer" -> "Switch to Walk-in"
+- "Tap to attach bank transfer slip, receipt, or reference photo" -> "Tap to attach proof photo"
+
+Billing (BillingScreen):
+- "Open Stock & Add Products" (empty-state action) -> "Add Products"
+- "Open POS Counter" (empty-state action) -> "Open POS"
+
+Dashboard (DashboardScreen):
+- "View Payment Proof Photo" -> "View Proof"
+- "Scan First Product" (empty-state action) -> "Scan Product"
+- "Manage Vendors >" -> "Manage Vendors"
+
+Customers (CustomersTabContent):
+- "Add First Customer" (empty-state action) -> "Add Customer"
+
+Inventory / Products editor (InventoryScreen):
+- "Save to Inventory" -> "Save Product"
+- Delete-product dialog confirm: "Delete Product" -> "Delete" (the dialog title already says "Delete Product?" and names the product)
+
+Vendors & Returns (VendorsAndReturnsSection):
+- "Create Vendor Account" (submit button) -> "Add Vendor"
+- "Add Vendor Account" (empty-state action) -> "Add Vendor"
+- "Add Payment / Top-Up With Proof" -> "Add Payment"
+- "Submit Stock Return" -> "Submit Return"
+- "Confirm Approval (Rs ...)" -> "Confirm Approval" (the exact refund amount stays printed large inside the same dialog)
+- Delete-vendor dialog confirm: "Delete Vendor" -> "Delete" (dialog title: "Delete Vendor?")
+
+Expenses (ExpensesScreen):
+- Delete-expense dialog confirm: "Delete Expense" -> "Delete" (dialog title: "Delete Expense?")
+
+Purchase Imports (PurchaseImportsSection):
+- Delete-draft dialog confirm: "Delete Draft" -> "Delete" (dialog title: "Delete Purchase Draft?")
+- Delete-item dialog confirm: "Delete Item" -> "Delete" (dialog title: "Delete Item?")
+
+Reports (ReportsScreen):
+- "Share Monthly Financial Report (PDF)" -> "Share Report PDF"
+
+Team (TeamManagementSection):
+- "Create Member Login" -> "Create Login"
+
+### Panel labels, before -> after
+- Imports: "Upload & Create Draft" -> "Upload CSV"
+- Vendors: "+ Create Vendor Account" -> "+ Add Vendor" (the body text that points at the button was updated to match; modal titles unchanged)
+- Vendors: "Submit Return (Pending Approval)" -> "Submit Return"
+- Vendors: "Return Stock to Supplier" (toolbar button) -> "Return Stock" (the modal title keeps the full wording)
+- Businesses: "Customize / Edit" -> "Edit"
+- Businesses: "Restore Full Business" -> "Restore Business" (the confirm dialog's button text was updated to match; its title "Restore Full Business Backup" kept)
+- Settings (Mobile App Security): "Add Package & Generate Key" -> "Add Package"
+
+### Deliberately kept long, with reasons
+- App restock confirm "Add Stock (Rs ...)": the amount on the confirm button is the financial check before posting; the dialog is a stock purchase.
+- App and panel "Approve All (N pending)": the pending count is live information, not wording; the count is the point of the button.
+- POS return confirm "Return & Restock": a financial reversal; the confirm names both effects (sale reversed and stock restored).
+- Panel import page "Delete Draft" button: a standalone destructive button with no dialog title above it, so it names its object; the in-dialog confirms were shortened to "Delete".
+- Panel settings save buttons ("Save Security Mode", "Save Cert Lock", "Save Admin Credentials", "Save SMTP & OTP Settings"): several different settings cards share one long page, so each save button must name its own card; a bare "Save" would be ambiguous.
+- Dialog and screen titles generally (for example "Create Vendor Account", "Collect Credit Payment", "Export Monthly Report & Data"): titles are not button labels and were left alone in this pass.
+
+### Verification (round 3)
+- Grep audit: none of the old long labels remain in app or panel code; the only remaining matches are dialog titles intentionally kept ("Create Vendor Account" dialog title, "Restore Full Business Backup" confirm title).
+- Brace balance verified on all 12 edited Kotlin files. php -l passes on all 5 edited Blade views.
+- Panel login page rendered in Playwright/Chromium at 1366px and 390px: button reads "Sign In", subheading shortened, no horizontal overflow. The other edited panel pages only had text shortened (never lengthened), so they cannot gain overflow from this round; the full panel could not be served locally in this round (no vendor/ install on this machine).
+- Android is static audit only (no Android SDK on this machine); Asif's Android Studio build is the runtime check.
+
+### What Asif must do (round 3)
+1. Pull and deploy the backend as usual (no new migration this round).
+2. Rebuild the Android app in Android Studio to see the short labels and the crest on the sign-in screens.

@@ -436,7 +436,7 @@ fun BillingScreen(
                                 icon = Icons.Default.PointOfSale,
                                 title = "Add products to start selling on POS",
                                 subtitle = "Add or scan stock for ${activeBusiness.name} first. Products appear here as 1-tap POS tiles with multi-tier pricing.",
-                                actionLabel = "Open Stock & Add Products",
+                                actionLabel = "Add Products",
                                 onAction = onGoToInventory,
                                 actionTestTag = "pos_empty_go_stock_btn"
                             )
@@ -572,7 +572,7 @@ fun BillingScreen(
                                 icon = Icons.Default.ReceiptLong,
                                 title = "No sales bills found",
                                 subtitle = "Tap items in the POS Counter tab to complete a sale, auto-deduct stock, and generate branded invoices.",
-                                actionLabel = if (canCreateSale) "Open POS Counter" else null,
+                                actionLabel = if (canCreateSale) "Open POS" else null,
                                 onAction = if (canCreateSale) { { selectedTab = 0 } } else null,
                                 actionTestTag = "history_empty_new_invoice_btn"
                             )

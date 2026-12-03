@@ -407,7 +407,7 @@ fun ExpensesScreen(
             title = "Delete Expense?",
             itemLabel = "${target.title} (${Formatters.formatPkr(target.amount, currency)})",
             message = "This expense entry will be removed from ${activeBusiness.name}'s monthly ledger and profit/loss totals.",
-            confirmText = "Delete Expense",
+            confirmText = "Delete",
             onConfirm = { onDeleteExpense(target.id) },
             onDismiss = { deleteTargetExpense = null }
         )
