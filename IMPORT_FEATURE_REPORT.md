@@ -632,3 +632,35 @@ App push carries previousDues/totalDues; SyncController stores them (Schema-guar
 1. Rebuild the Android app in Android Studio (no backend change, no new migration this round).
 2. If not already done: deploy the Round 13 backend (migration 2026_01_13) so the PANEL invoices show the lines too - the phone preview does not need it.
 3. Check: complete a credit sale to a saved customer who already owes money - the receipt dialog itself (Thermal view) now shows PREVIOUS DUES and TOTAL DUES under this sale's CREDIT DUE; open the same bill from the Dashboard - the sale detail shows them too; a full-cash sale for the same customer still prints his standing dues; Bill HA-0014 itself will show its lines in the preview after the rebuild, because its snapshot was stored at sale time.
+
+## Round 15 (2026-12-03): the auto share message now carries the customer's name and full dues picture
+
+Asif: the auto-generated message that goes out when a receipt is shared carried only this bill's total. It must be a little more complete: this bill's total, then the previous outstanding (bakaya), then the Total Dues - and for a saved customer, his name as well.
+
+### Where the share text actually lives (checked, not assumed)
+Every share action in the Receipt & Invoice Ready dialog (`InvoiceShareDialog`, PosCheckoutSheet) attaches text; there is no text-less share path in this dialog:
+- **Send on WhatsApp, Thermal mode** - shares the receipt IMAGE with the dialog's caption as the accompanying text.
+- **Send on WhatsApp, Minimal mode** - shares the PDF with the same caption.
+- **Share Image / Print / Share (generic share)** - shares the image or PDF with the same caption as extra text.
+- **Email** - attaches the image or PDF and uses its own body text (it never used the caption).
+The caption is ONE shared builder in the dialog, and the invoice-history share (Billing screen) opens this same dialog, so history shares get the change too. Other generated texts checked and deliberately untouched: the Reports CSV shares (inventory / expenses / sales CSV files, not customer messages), and there is no separate customer due-reminder message anywhere in the app (the Customers tab has no reminder builder).
+
+### What changed (app-only, one file: PosCheckoutSheet.kt)
+- **Caption**: now built in segments in the caption's own one-line style. A saved customer (`customerId` set on the invoice) gains a `Customer: <name>` segment with the bill details. When the invoice carries the Round 13 dues snapshot (and the sale is not returned), `Previous Dues: X | Total Dues: Y` is appended after the bill total, formatted with the caption's own formatter (`formatPkr`, whole rupees) like the Total beside it. A walk-in's caption is byte-for-byte the original string - no name segment (the caption never carried a typed name), no dues lines.
+- **Email body**: same wording as before; when the snapshot exists (and the sale is not returned), two lines are added after the totaling sentence: `Previous Dues: X` and `Total Dues: Y` (same `formatPkr`). The email already greeted the customer by name ("Dear <name>,") for every sale - that is unchanged, so the name was already in the email text; the dues lines are what it gains. A walk-in's email body is byte-for-byte the original.
+
+### Before / after (standard case: saved customer Raheel, previous dues Rs. 5,000, new credit sale total Rs. 2,000 fully unpaid, so total dues Rs. 7,000)
+Caption before:
+`Receipt #HA-0014 from Hassan Agro | Total: Rs. 2,000`
+Caption after:
+`Receipt #HA-0014 from Hassan Agro | Customer: Raheel | Total: Rs. 2,000 | Previous Dues: Rs. 5,000 | Total Dues: Rs. 7,000`
+Email body before:
+`Dear Raheel,` / `Please find attached your receipt #HA-0014 totaling Rs. 2,000.` / `Regards, Hassan Agro`
+Email body after: the same, with `Previous Dues: Rs. 5,000` and `Total Dues: Rs. 7,000` lines between the totaling sentence and the Regards sign-off.
+
+### Verification
+Static audit only (no Android SDK here; Asif's Android Studio build is the runtime check). Both edited blocks re-read in full; brace/paren/bracket balance 0 on PosCheckoutSheet.kt; the guard conditions mirror the dialog's own Round 14 summary block (snapshot present + not returned), and the snapshot itself is only ever stamped for saved customers (repository stamps it only when customerId is set), so walk-ins cannot gain the lines.
+
+### What Asif must do (round 15)
+1. Rebuild the Android app in Android Studio (no backend change, no migration this round).
+2. Check: complete a credit sale to a saved customer who already owes money and tap Send on WhatsApp - the message above the receipt image now shows his name, this bill's total, his previous dues and the total dues. Share a walk-in bill - the message is exactly the old one line.

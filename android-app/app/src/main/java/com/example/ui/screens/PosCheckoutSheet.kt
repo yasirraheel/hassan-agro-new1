@@ -1260,7 +1260,22 @@ fun InvoiceShareDialog(
     val inv = event.invoiceWithItems.invoice
     val biz = event.business
     val currency = biz.resolvedCurrency()
-    val caption = "Receipt #${inv.invoiceNumber} from ${biz.name} | Total: ${Formatters.formatPkr(inv.grandTotal, currency)}"
+    // Share caption (WhatsApp + generic share text). Walk-ins keep the original
+    // one-line text byte-for-byte. A saved customer (customerId set) also gets
+    // his name with the bill details; when the invoice carries the Round 13
+    // dues snapshot, Previous Dues / Total Dues ride along after the bill total.
+    val caption = buildString {
+        append("Receipt #${inv.invoiceNumber} from ${biz.name}")
+        if (inv.customerId.isNotBlank()) {
+            append(" | Customer: ${inv.customerName}")
+        }
+        append(" | Total: ${Formatters.formatPkr(inv.grandTotal, currency)}")
+        val captionPrevDues = inv.previousDues
+        val captionTotalDues = inv.totalDues
+        if (captionPrevDues != null && captionTotalDues != null && !inv.isReturned) {
+            append(" | Previous Dues: ${Formatters.formatPkr(captionPrevDues, currency)} | Total Dues: ${Formatters.formatPkr(captionTotalDues, currency)}")
+        }
+    }
     val isThermalImageMode = event.style == InvoicePdfStyle.THERMAL_COUPON && event.imageFile != null
 
     AlertDialog(
@@ -1389,7 +1404,15 @@ fun InvoiceShareDialog(
                                 mimeType = mime,
                                 recipientEmail = inv.customerEmail,
                                 subject = "Receipt #${inv.invoiceNumber} - ${biz.name}",
-                                body = "Dear ${inv.customerName},\n\nPlease find attached your receipt #${inv.invoiceNumber} totaling ${Formatters.formatPkr(inv.grandTotal, currency)}.\n\nRegards,\n${biz.name}"
+                                body = buildString {
+                                    append("Dear ${inv.customerName},\n\nPlease find attached your receipt #${inv.invoiceNumber} totaling ${Formatters.formatPkr(inv.grandTotal, currency)}.")
+                                    val emailPrevDues = inv.previousDues
+                                    val emailTotalDues = inv.totalDues
+                                    if (emailPrevDues != null && emailTotalDues != null && !inv.isReturned) {
+                                        append("\nPrevious Dues: ${Formatters.formatPkr(emailPrevDues, currency)}\nTotal Dues: ${Formatters.formatPkr(emailTotalDues, currency)}")
+                                    }
+                                    append("\n\nRegards,\n${biz.name}")
+                                }
                             )
                         },
                         contentPadding = PaddingValues(horizontal = 8.dp),
