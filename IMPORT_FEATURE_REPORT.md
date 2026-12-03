@@ -689,3 +689,18 @@ Static audit only (no Android SDK here; Asif's Android Studio build is the runti
 ### What Asif must do (round 16)
 1. Rebuild the Android app in Android Studio (no backend change, no migration this round).
 2. Check: share a credit bill of a saved customer who already owes money on WhatsApp - the message now greets him by name and shows the bill total, his previous dues and the total dues. Share a walk-in bill - the same message, greeted as "Dear Customer", with no dues segment.
+
+## Round 17 (2026-12-03): Customize Business - margin pills now match the Owner Margin field height
+
+Asif's screenshot of the Customize Business dialog, "Default Profit Margin & Tier Auto-Pricing" block: the Percent % / Flat Rs. pills rendered much shorter than the Owner Margin % field beside them, so the row did not line up.
+
+### What changed (app-only, one file: SettingsScreen.kt)
+- Both mode pills (`AgriFilterChip` "Percent %" and "Flat ...") in that one row now carry `Modifier.height(56.dp)`.
+- The Owner Margin % `OutlinedTextField` in the same row is pinned to the same explicit height (`Modifier.weight(1f).height(56.dp)`), so the equality does not depend on theme defaults. 56.dp is the standard field height already used for this same pill+field row in the product form calculator (Round 9); the field keeps its floating label and all behaviour. Nothing else in the dialog was touched.
+
+### Verification
+Static audit only (no Android SDK here; Asif's Android Studio build is the runtime check). The edited row was re-read in full; brace/paren/bracket balance 0 on SettingsScreen.kt; the `height` import was already present in the file.
+
+### What Asif must do (round 17)
+1. Rebuild the Android app in Android Studio (no backend change, no migration this round).
+2. Check: open Customize Business and scroll to Default Profit Margin & Tier Auto-Pricing - the Percent % and Flat pills are now exactly as tall as the Owner Margin % field.

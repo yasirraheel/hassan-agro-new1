@@ -1790,15 +1790,21 @@ fun BusinessProfileEditorSheet(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Pills and the Owner Margin field share one explicit height
+            // (56.dp, the standard field height) so the whole row lines up
+            // exactly - the chips' natural height is much shorter than a
+            // labelled text field.
             AgriFilterChip(
                 selected = defaultMarginMode == "PERCENT",
                 onClick = { defaultMarginMode = "PERCENT" },
-                label = "Percent %"
+                label = "Percent %",
+                modifier = Modifier.height(56.dp)
             )
             AgriFilterChip(
                 selected = defaultMarginMode == "FLAT",
                 onClick = { defaultMarginMode = "FLAT" },
-                label = "Flat $currencySymbol"
+                label = "Flat $currencySymbol",
+                modifier = Modifier.height(56.dp)
             )
             OutlinedTextField(
                 value = defaultOwnerMargin,
@@ -1806,7 +1812,7 @@ fun BusinessProfileEditorSheet(
                 label = { Text(if (defaultMarginMode == "FLAT") "Owner Profit" else "Owner Margin %", maxLines = 1) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).height(56.dp)
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
