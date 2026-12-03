@@ -959,6 +959,19 @@ private fun SaleQuickDetailDialog(
                         valueColor = semantic.negativeFg
                     )
                 }
+                // Customer dues snapshot (Rounds 13/14): the standing frozen
+                // at sale time, same figures the receipt prints. Screen
+                // surface, so the whole-rupee screen formatter is used.
+                val detailPrevDues = inv.previousDues
+                val detailTotalDues = inv.totalDues
+                if (detailPrevDues != null && detailTotalDues != null && !inv.isReturned) {
+                    SaleDetailSummaryLine("Previous Dues", Formatters.formatPkr(detailPrevDues, currency))
+                    SaleDetailSummaryLine(
+                        label = "Total Dues",
+                        value = Formatters.formatPkr(detailTotalDues, currency),
+                        bold = true
+                    )
+                }
                 if (!inv.isReturned && invoiceCost > 0.0) {
                     SaleDetailSummaryLine(
                         label = "Sale Profit",

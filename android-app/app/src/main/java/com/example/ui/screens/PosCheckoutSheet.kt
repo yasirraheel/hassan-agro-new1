@@ -1338,6 +1338,11 @@ fun InvoiceShareDialog(
                                     } else {
                                         append(" (${InvoicePaymentStatus.fromName(inv.paymentStatus).label})")
                                     }
+                                    val summaryPrevDues = inv.previousDues
+                                    val summaryTotalDues = inv.totalDues
+                                    if (summaryPrevDues != null && summaryTotalDues != null && !inv.isReturned) {
+                                        append("\nPrevious Dues: ${Formatters.formatDocPkr(summaryPrevDues, currency)} | Total Dues: ${Formatters.formatDocPkr(summaryTotalDues, currency)}")
+                                    }
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1524,6 +1529,20 @@ private fun ThermalReceiptPreviewCard(
             ThermalPreviewLine("PAID (${inv.paymentMethod})", Formatters.formatDocPkr(inv.amountPaid, currency), mutedInk)
             if (!inv.isReturned && inv.balanceDue > 0.01) {
                 ThermalPreviewLine("CREDIT DUE", Formatters.formatDocPkr(inv.balanceDue, currency), ExpiredCrimson, bold = true)
+            }
+            // Customer dues snapshot (Rounds 13/14): the account standing
+            // frozen at sale time - previous dues before this sale, and
+            // total dues after it. This preview is the receipt Asif sees
+            // right after a POS sale, so it must carry the same lines the
+            // printed/PDF receipt carries. Shown whenever the sale was
+            // linked to a saved customer (snapshot present), never
+            // conditioned on a balance being due, so a full-cash sale
+            // still shows the customer's standing dues.
+            val snapPrevDues = inv.previousDues
+            val snapTotalDues = inv.totalDues
+            if (snapPrevDues != null && snapTotalDues != null && !inv.isReturned) {
+                ThermalPreviewLine("PREVIOUS DUES", Formatters.formatDocPkr(snapPrevDues, currency), mutedInk)
+                ThermalPreviewLine("TOTAL DUES", Formatters.formatDocPkr(snapTotalDues, currency), inkColor, bold = true)
             }
             Text(
                 text = business.invoiceFooter.ifBlank { "Thank you for your business!" },
