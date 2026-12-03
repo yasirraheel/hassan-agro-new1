@@ -530,3 +530,35 @@ Static audit only (no Android SDK here; Asif's Android Studio build is the runti
 ### What Asif must do (round 10)
 1. Rebuild the Android app in Android Studio (no backend change, no migration this round).
 2. Open POS Checkout with an item in the cart: the Rate value must read fully (e.g. 1,433) inside the same-sized field.
+
+## Round 12 (2026-12-03): another agent's server fix pulled in; sync errors are now one short human line
+
+### Part 1: external commit pulled into the local copy
+The repo head had moved one commit past Round 10 (522989d6): **ebf43d2f, "Fix Array to string conversion in AuditLogService diffSnapshots"**, made by the other agent Asif used, and already live on the server. It changes exactly one file, backend/app/Services/AuditLogService.php (+20/-3), and that file has been downloaded into the local copy so local == remote again (php -l clean; the pull is marked as an EXTERNAL PULL in the snapshot sync record, not a Muse push). What the fix does:
+
+- In the snapshot value comparison used by the audit diff, if either side is an array the values are now compared by json_encode instead of falling through to a (string) cast - that cast was the "Array to string conversion" failure.
+- A new formatElement() helper formats array elements safely (null -> "", bool -> Yes/No, scalar -> string, anything else -> JSON), and formatDisplayValue() now routes array values and decoded *_json values through it instead of array_map('strval', ...), which hit the same conversion error on nested arrays.
+
+Effect: audit-log diffs for records whose fields hold arrays or nested JSON (categories, payment methods, tax presets, pricing rules) no longer error, and their before/after display strings render nested values as JSON instead of crashing. No other file was touched by the external commit; the rest of the tree was already identical to head 522989d6.
+
+### Part 2: sync failure messages mapped to short human lines (app)
+Asif's screenshot: with his IP blocked by the hosting firewall, the sync toast dumped a raw BoringSSL trace ("Sync failed (offline data safe): Read error: ssl=0xb4000074... Failure in SSL library... TLSV1_ALERT_INTERNAL_ERROR (external/boringssl/src/ssl/tls_record.cc:486 ...)"). His diagnosis was right - VPN or a router restart fixes it - and his ruling: the error must be SHORT, say what actually happened, and never be a raw exception dump. A correction from him fixed the scale: one brief line each, a few words, because the existing prefix already carries the reassurance.
+
+- New single mapper: **SyncErrorMessages** (app util package). It returns only the short line; the raw error goes to Logcat (Log.e, tag "SyncError") so it stays diagnosable, and never reaches the UI.
+- Both sync failure paths in HassanAgroRepository.syncWithCustomServer now build "Sync failed (offline data safe): " + the mapped line. The map (final wording, per Asif's correction):
+  - TLS/SSL blocked (SSLException in the cause chain, or ssl/tls/handshake in the trace): "Connection blocked. Try VPN or restart router."
+  - HTTP 500, or a "Server Error" body: "Server error. Try again later."
+  - Timeout (SocketTimeoutException or timeout text): "Connection timed out. Try again."
+  - Unreachable (UnknownHostException, ConnectException, no route to host, failed to connect, connection refused): "No internet connection."
+  - HTTP 403 (attestation rejected): "App verification failed."
+  - Anything else: "Please try again."
+- HTTP 401 keeps the existing session-expired handling exactly ("Session expired. Please sign in again.", session cleared). Retry semantics, SyncResult fields and the Settings status flow are unchanged - only the displayed text changes. The Settings "Sync failed: Server Error" status and the toast both read this one string, so both are covered.
+- Same pattern, same fix: the sign-in and register catches surfaced e.localizedMessage through AppSecurityVault.sanitizeNetworkError, which lets this exact SSL dump through untouched (proven by the screenshot). Both now use SyncErrorMessages.forThrowable, so a blocked connection at sign-in reads the same short line. Deliberate server messages in those flows travel in response bodies and are unaffected. (The team-management flows were audited and deliberately left alone: there the exceptions themselves carry deliberate server text, so blanket mapping would have eaten real messages.)
+- sanitizeNetworkError itself is unchanged; after this round it has no callers left in main code (the sync and auth paths were its last ones) and remains in AppSecurityVault with its unit tests.
+
+### Verification
+Static audit only (no Android SDK here; Asif's Android Studio build is the runtime check). HassanAgroRepository.kt diffed against its sync base (remote 522989d6): exactly four changes - the SyncErrorMessages import, the two auth catches, and the two sync catches - nothing else. Brace/paren balance identical before and after (the naive counter's -1 on this file is pre-existing string-template noise, present in the untouched base too); SyncErrorMessages.kt balances 0. Grep confirms no sync or auth failure path still surfaces a raw exception message.
+
+### What Asif must do (round 12)
+1. Rebuild the Android app in Android Studio (no backend change, no migration this round; the Part 1 backend file is already live on the server and now matches the local copy).
+2. Optional check: with the VPN off and the IP blocked, run a sync - the toast should read one short line, e.g. "Sync failed (offline data safe): Connection blocked. Try VPN or restart router."

@@ -43,6 +43,7 @@ import com.example.data.remote.toDto
 import com.example.data.remote.toEntity
 import com.example.data.remote.toEntityPair
 import com.example.util.AppSecurityVault
+import com.example.util.SyncErrorMessages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -313,7 +314,7 @@ class HassanAgroRepository(
 
                 AuthActionResult(true, body.message ?: "Welcome back, ${body.user.name}!")
             } catch (e: Exception) {
-                AuthActionResult(false, AppSecurityVault.sanitizeNetworkError(e.localizedMessage))
+                AuthActionResult(false, SyncErrorMessages.forThrowable(e))
             }
         }
 
@@ -383,7 +384,7 @@ class HassanAgroRepository(
 
             AuthActionResult(true, body.message ?: "Welcome to Business Manager!")
         } catch (e: Exception) {
-            AuthActionResult(false, AppSecurityVault.sanitizeNetworkError(e.localizedMessage))
+            AuthActionResult(false, SyncErrorMessages.forThrowable(e))
         }
     }
 
@@ -1968,12 +1969,15 @@ class HassanAgroRepository(
                     unauthorized = true
                 )
             }
-            val msg = extractErrorMessage(http.response()?.errorBody()?.string(), "HTTP ${http.code()} error")
-            SyncResult(success = false, message = "Sync failed: $msg")
+            val serverMsg = extractErrorMessage(http.response()?.errorBody()?.string(), "")
+            SyncResult(
+                success = false,
+                message = "Sync failed (offline data safe): ${SyncErrorMessages.forHttp(http, serverMsg)}"
+            )
         } catch (e: Exception) {
             SyncResult(
                 success = false,
-                message = "Sync failed (offline data safe): ${AppSecurityVault.sanitizeNetworkError(e.localizedMessage, "Check your internet connection.")}"
+                message = "Sync failed (offline data safe): ${SyncErrorMessages.forThrowable(e)}"
             )
         }
     }
