@@ -961,7 +961,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     category = ExpenseCategory.STOCK_PURCHASE.label,
                     amount = totalPurchaseCost,
                     paymentMethod = resolvedExpenseMethod,
-                    payee = enriched.vendorName.ifBlank { enriched.company.ifBlank { enriched.brand } }.trim(),
+                    payee = enriched.vendorName.trim(),
                     notes = "$effectiveAddedQty units x ${Formatters.formatPkr(enriched.purchasePrice, currency)}" +
                         if (effectiveSettlement == VendorPurchaseSettlementMode.VENDOR_ACCOUNT) " (Settled via Vendor Balance)" else "",
                     proofImagePath = purchaseProofPath,
@@ -1065,7 +1065,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     category = ExpenseCategory.STOCK_PURCHASE.label,
                     amount = totalPurchaseCost,
                     paymentMethod = resolvedExpenseMethod,
-                    payee = updated.vendorName.ifBlank { updated.brand }.trim(),
+                    payee = updated.vendorName.trim(),
                     notes = "+$addQty units x ${Formatters.formatPkr(unitCost, currency)}" +
                         if (effectiveSettlement == VendorPurchaseSettlementMode.VENDOR_ACCOUNT) " (Settled via Vendor Balance)" else "",
                     proofImagePath = purchaseProofPath,

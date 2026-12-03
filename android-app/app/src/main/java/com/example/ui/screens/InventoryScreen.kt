@@ -557,7 +557,7 @@ private fun ProductStockCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = listOf(product.company.ifBlank { product.brand }, product.category, product.vendorName.takeIf { it.isNotBlank() }?.let { "Vendor: $it" } ?: "")
+                        text = listOf(product.category, product.vendorName.takeIf { it.isNotBlank() }?.let { "Vendor: $it" } ?: "")
                             .filter { it.isNotBlank() }
                             .joinToString(" | "),
                         style = MaterialTheme.typography.bodySmall,
@@ -758,13 +758,10 @@ private fun ProductEditorDialog(
     val semantic = LocalSemanticColors.current
 
     var name by remember { mutableStateOf(existing?.name ?: "") }
-    // Brand and Company are ONE field (Company): the editor opens with
-    // the stored Company, falling back to a legacy stored Brand so old
-    // products keep showing their text. Brand itself is no longer an
-    // input anywhere; its stored value is preserved on save.
-    var company by remember {
-        mutableStateOf(existing?.company?.takeIf { it.isNotBlank() } ?: existing?.brand ?: "")
-    }
+    // No Company field anymore (removed on Asif's order): the supplier
+    // vendor IS the company, so the vendor picker below is the only
+    // supplier identity on a product. The stored brand/company values
+    // are preserved untouched on save; nothing reads or shows them.
     var policy by remember { mutableStateOf(existing?.policy ?: "") }
     var selectedVendorId by remember { mutableStateOf(existing?.vendorId ?: "") }
     var selectedVendorName by remember { mutableStateOf(existing?.vendorName ?: "") }
@@ -782,13 +779,13 @@ private fun ProductEditorDialog(
     var expiryMillis by remember { mutableLongStateOf(existing?.expiryDateMillis ?: defaultExpiry) }
     var stockQty by remember { mutableStateOf(existing?.stockQty?.toString() ?: "0") }
     var lowStock by remember { mutableStateOf(existing?.lowStockThreshold?.toString() ?: "10") }
-    var purchasePrice by remember { mutableStateOf(existing?.purchasePrice?.takeIf { it > 0 }?.toString() ?: "") }
+    var purchasePrice by remember { mutableStateOf(existing?.purchasePrice?.takeIf { it > 0 }?.let { Formatters.formatWholePlain(it) } ?: "") }
     var recordStockPurchaseExpense by remember(existing?.id) { mutableStateOf(existing == null) }
     var purchasePaymentMethod by remember { mutableStateOf(paymentMethods.firstOrNull() ?: PaymentMethod.CASH.label) }
-    var mrpPrice by remember { mutableStateOf(existing?.mrpPrice?.takeIf { it > 0 }?.toString() ?: "") }
-    var distPrice by remember { mutableStateOf(existing?.distributorPrice?.takeIf { it > 0 }?.toString() ?: "") }
-    var whlsPrice by remember { mutableStateOf(existing?.wholesalerPrice?.takeIf { it > 0 }?.toString() ?: "") }
-    var retailPrice by remember { mutableStateOf(existing?.retailPrice?.takeIf { it > 0 }?.toString() ?: "") }
+    var mrpPrice by remember { mutableStateOf(existing?.mrpPrice?.takeIf { it > 0 }?.let { Formatters.formatWholePlain(it) } ?: "") }
+    var distPrice by remember { mutableStateOf(existing?.distributorPrice?.takeIf { it > 0 }?.let { Formatters.formatWholePlain(it) } ?: "") }
+    var whlsPrice by remember { mutableStateOf(existing?.wholesalerPrice?.takeIf { it > 0 }?.let { Formatters.formatWholePlain(it) } ?: "") }
+    var retailPrice by remember { mutableStateOf(existing?.retailPrice?.takeIf { it > 0 }?.let { Formatters.formatWholePlain(it) } ?: "") }
 
     // Smart Pricing Calculator state (Settings Profit Margin -> Auto-populated 4 tiers).
     // Tax is NOT part of price building: it is applied exactly once, at POS
@@ -834,19 +831,19 @@ private fun ProductEditorDialog(
             return
         }
         if (forceAll || !manualMrp) {
-            mrpPrice = Formatters.formatDecimal(suggested.mrpPrice)
+            mrpPrice = Formatters.formatWholePlain(suggested.mrpPrice)
             if (forceAll) manualMrp = false
         }
         if (forceAll || !manualDist) {
-            distPrice = Formatters.formatDecimal(suggested.distributorPrice)
+            distPrice = Formatters.formatWholePlain(suggested.distributorPrice)
             if (forceAll) manualDist = false
         }
         if (forceAll || !manualWhls) {
-            whlsPrice = Formatters.formatDecimal(suggested.wholesalerPrice)
+            whlsPrice = Formatters.formatWholePlain(suggested.wholesalerPrice)
             if (forceAll) manualWhls = false
         }
         if (forceAll || !manualRetail) {
-            retailPrice = Formatters.formatDecimal(suggested.retailPrice)
+            retailPrice = Formatters.formatWholePlain(suggested.retailPrice)
             if (forceAll) manualRetail = false
         }
     }
@@ -870,7 +867,7 @@ private fun ProductEditorDialog(
             null
         } else {
             val meaningful = name.isNotBlank() || purchasePrice.isNotBlank() ||
-                company.isNotBlank() || packSize.isNotBlank() ||
+                packSize.isNotBlank() ||
                 batchNumber.isNotBlank() || barcode.isNotBlank() ||
                 policy.isNotBlank() || selectedVendorId.isNotBlank() ||
                 (stockQty.toIntOrNull() ?: 0) > 0
@@ -885,7 +882,7 @@ private fun ProductEditorDialog(
                     businessId = business.id,
                     name = name.trim().ifBlank { existing?.name ?: "Untitled product" },
                     brand = existing?.brand ?: "",
-                    company = company.trim(),
+                    company = existing?.company ?: "",
                     policy = policy.trim(),
                     vendorId = selectedVendorId,
                     vendorName = selectedVendorName,
@@ -944,7 +941,7 @@ private fun ProductEditorDialog(
                         businessId = business.id,
                         name = name.trim(),
                         brand = existing?.brand ?: "",
-                        company = company.trim(),
+                        company = existing?.company ?: "",
                         policy = policy.trim(),
                         vendorId = selectedVendorId,
                         vendorName = selectedVendorName,
@@ -989,24 +986,13 @@ private fun ProductEditorDialog(
                 .testTag("product_name_input")
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = company,
-                onValueChange = { company = it },
-                label = { Text("Company", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                singleLine = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("product_company_input")
-            )
-            OutlinedTextField(
-                value = packSize,
-                onValueChange = { packSize = it },
-                label = { Text(business.packSizeLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-        }
+        OutlinedTextField(
+            value = packSize,
+            onValueChange = { packSize = it },
+            label = { Text(business.packSizeLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         OutlinedTextField(
             value = policy,
@@ -1281,7 +1267,8 @@ private fun ProductEditorDialog(
                             marginMode = "PERCENT"
                             applyAutoSuggestions(forceAll = false)
                         },
-                        label = "Profit %"
+                        label = "Profit %",
+                        modifier = Modifier.height(56.dp)
                     )
                     AgriFilterChip(
                         selected = marginMode == "FLAT",
@@ -1289,7 +1276,8 @@ private fun ProductEditorDialog(
                             marginMode = "FLAT"
                             applyAutoSuggestions(forceAll = false)
                         },
-                        label = "Flat $currency"
+                        label = "Flat $currency",
+                        modifier = Modifier.height(56.dp)
                     )
                     OutlinedTextField(
                         value = ownerMarginText,
@@ -1298,11 +1286,11 @@ private fun ProductEditorDialog(
                             applyAutoSuggestions(forceAll = false)
                         },
                         // No floating label on this one field: it sits in a
-                        // row with the Profit % / Flat pills, and a full
-                        // labelled field towered over them. The placeholder
-                        // carries the same words, the box is capped at pill
-                        // height, and the helper sentence under the row
-                        // still explains the margin.
+                        // row with the Profit % / Flat pills. Both the pills
+                        // and this field are set to the standard field
+                        // height (56.dp, the same as the form's other
+                        // inputs) so the whole row lines up exactly. The
+                        // placeholder carries the label words.
                         placeholder = {
                             Text(
                                 if (marginMode == "FLAT") "Min Profit ($currency)" else "Min Margin (%)",
@@ -1314,7 +1302,7 @@ private fun ProductEditorDialog(
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .height(56.dp)
                             .testTag("owner_margin_input")
                     )
                 }
@@ -1343,13 +1331,6 @@ private fun ProductEditorDialog(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        Text(
-                            text = "Settings Steps: ${business.tierLabel(PricingTier.DISTRIBUTOR)} +${Formatters.formatDecimal(pricingRules.distributorStep)}% • ${business.tierLabel(PricingTier.WHOLESALER)} +${Formatters.formatDecimal(pricingRules.wholesalerStep)}% • ${business.tierLabel(PricingTier.RETAIL)} +${Formatters.formatDecimal(pricingRules.retailStep)}% • ${business.tierLabel(PricingTier.MRP)} +${Formatters.formatDecimal(pricingRules.mrpStep)}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = semantic.positiveFg.copy(alpha = 0.85f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 } else {
                     Text(

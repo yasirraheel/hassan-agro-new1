@@ -710,7 +710,7 @@ fun DashboardScreen(
                                 )
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    text = Formatters.formatPkrOneDecimal(entry.invoice.grandTotal, currency),
+                                    text = Formatters.formatPkr(entry.invoice.grandTotal, currency),
                                     style = MonoFigureMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1,
@@ -918,14 +918,14 @@ private fun SaleQuickDetailDialog(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${item.quantity} x ${Formatters.formatDecimal(item.unitPrice)}",
+                                    text = "${item.quantity} x ${Formatters.formatWhole(item.unitPrice)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = Formatters.formatPkrOneDecimal(item.lineTotal, currency),
+                                text = Formatters.formatPkr(item.lineTotal, currency),
                                 style = MonoCodeSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -937,24 +937,24 @@ private fun SaleQuickDetailDialog(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                SaleDetailSummaryLine("Subtotal", Formatters.formatPkrOneDecimal(inv.subtotal, currency))
+                SaleDetailSummaryLine("Subtotal", Formatters.formatPkr(inv.subtotal, currency))
                 if (inv.discountAmount > 0.0) {
-                    SaleDetailSummaryLine("Discount", "-${Formatters.formatPkrOneDecimal(inv.discountAmount, currency)}")
+                    SaleDetailSummaryLine("Discount", "-${Formatters.formatPkr(inv.discountAmount, currency)}")
                 }
                 if (inv.taxEnabled && inv.taxRatePercent > 0.0) {
-                    SaleDetailSummaryLine("Tax (${Formatters.formatDecimal(inv.taxRatePercent)}%)", Formatters.formatPkrOneDecimal(inv.taxAmount, currency))
+                    SaleDetailSummaryLine("Tax (${Formatters.formatDecimal(inv.taxRatePercent)}%)", Formatters.formatPkr(inv.taxAmount, currency))
                 }
                 SaleDetailSummaryLine(
                     label = "Grand Total",
-                    value = Formatters.formatPkrOneDecimal(inv.grandTotal, currency),
+                    value = Formatters.formatPkr(inv.grandTotal, currency),
                     bold = true,
                     valueColor = MaterialTheme.colorScheme.primary
                 )
-                SaleDetailSummaryLine("Paid", Formatters.formatPkrOneDecimal(inv.amountPaid, currency))
+                SaleDetailSummaryLine("Paid", Formatters.formatPkr(inv.amountPaid, currency))
                 if (inv.balanceDue > 0.01 && !inv.isReturned) {
                     SaleDetailSummaryLine(
                         label = "Balance Due",
-                        value = Formatters.formatPkrOneDecimal(inv.balanceDue, currency),
+                        value = Formatters.formatPkr(inv.balanceDue, currency),
                         bold = true,
                         valueColor = semantic.negativeFg
                     )
@@ -962,7 +962,7 @@ private fun SaleQuickDetailDialog(
                 if (!inv.isReturned && invoiceCost > 0.0) {
                     SaleDetailSummaryLine(
                         label = "Sale Profit",
-                        value = "${if (invoiceProfit >= 0.0) "+" else ""}${Formatters.formatPkrOneDecimal(invoiceProfit, currency)}",
+                        value = "${if (invoiceProfit >= 0.0) "+" else ""}${Formatters.formatPkr(invoiceProfit, currency)}",
                         bold = true,
                         valueColor = if (invoiceProfit >= 0.0) semantic.positiveFg else semantic.negativeFg
                     )

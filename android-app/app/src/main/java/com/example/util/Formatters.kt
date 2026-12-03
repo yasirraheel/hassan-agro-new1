@@ -15,6 +15,15 @@ object Formatters {
         maximumFractionDigits = 2
     }
 
+    // Working screens show money in WHOLE rupees only (Asif's rule: the
+    // business never deals in paisas). Documents (invoice PDF, printed
+    // receipts) do NOT use this formatter: InvoicePdfGenerator keeps its
+    // own 2-decimal document formatting.
+    private val wholeNumberFormat: NumberFormat = NumberFormat.getNumberInstance(Locale.US).apply {
+        minimumFractionDigits = 0
+        maximumFractionDigits = 0
+    }
+
     private val shortDateFormat = SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH)
     private val monthYearFormat = SimpleDateFormat("MMMM yyyy", Locale.ENGLISH)
     private val shortMonthFormat = SimpleDateFormat("MMM", Locale.ENGLISH)
@@ -24,7 +33,29 @@ object Formatters {
     fun formatPkr(amount: Double, currencySymbol: String = "Rs."): String {
         val sym = currencySymbol.trim().ifBlank { "Rs." }
         val prefix = if (amount < 0) "-$sym " else "$sym "
+        return prefix + wholeNumberFormat.format(abs(amount))
+    }
+
+    /**
+     * DOCUMENT money format (invoice views, printed receipt previews):
+     * keeps the pre-whole-rupee rendering, up to 2 fraction digits.
+     * Working screens must use formatPkr/formatWhole instead.
+     */
+    fun formatDocPkr(amount: Double, currencySymbol: String = "Rs."): String {
+        val sym = currencySymbol.trim().ifBlank { "Rs." }
+        val prefix = if (amount < 0) "-$sym " else "$sym "
         return prefix + numberFormat.format(abs(amount))
+    }
+
+    /** Whole rupees, grouped, no currency symbol (money text on working screens). */
+    fun formatWhole(amount: Double): String {
+        val sign = if (amount < 0) "-" else ""
+        return sign + wholeNumberFormat.format(abs(amount))
+    }
+
+    /** Whole rupees as a plain ungrouped number, for pre-filling money input fields. */
+    fun formatWholePlain(amount: Double): String {
+        return kotlin.math.round(amount).toLong().toString()
     }
 
     /**

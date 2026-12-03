@@ -200,7 +200,7 @@
                         <tr>
                             <td>
                                 <strong>{{ $p->name }}</strong>
-                                <div style="font-size:11.5px; color:var(--muted);">{{ $p->batch_number ?: ($p->brand ?: '—') }}</div>
+                                <div style="font-size:11.5px; color:var(--muted);">{{ $p->batch_number ?: '—' }}</div>
                             </td>
                             <td class="num">{{ $p->stock_qty }}</td>
                             <td class="num">

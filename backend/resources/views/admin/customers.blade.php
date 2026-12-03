@@ -17,11 +17,11 @@
     </div>
     <div class="card">
         <div class="kpi-label">Total Credit (Udhaar)</div>
-        <div class="kpi-val" style="color:var(--danger);">Rs. {{ number_format($totalOutstanding, 2) }}</div>
+        <div class="kpi-val" style="color:var(--danger);">Rs. {{ number_format($totalOutstanding, 0) }}</div>
     </div>
     <div class="card">
         <div class="kpi-label">Total Billed Volume</div>
-        <div class="kpi-val" style="color:var(--primary);">Rs. {{ number_format($totalBilled, 2) }}</div>
+        <div class="kpi-val" style="color:var(--primary);">Rs. {{ number_format($totalBilled, 0) }}</div>
     </div>
     <div class="card">
         <div class="kpi-label">Customers With Balance</div>
@@ -55,10 +55,10 @@
                         </td>
                         <td><span class="badge badge-gray">{{ $bizMap[$c->business_id]->name ?? '—' }}</span></td>
                         <td><span class="badge badge-blue">{{ $c->pricing_tier }}</span></td>
-                        <td class="num" style="text-align:right;">Rs. {{ number_format($c->total_billed, 2) }}</td>
+                        <td class="num" style="text-align:right;">Rs. {{ number_format($c->total_billed, 0) }}</td>
                         <td class="num" style="text-align:right;">
                             @if($c->outstanding_balance > 0)
-                                <strong style="color:var(--danger);">Rs. {{ number_format($c->outstanding_balance, 2) }}</strong>
+                                <strong style="color:var(--danger);">Rs. {{ number_format($c->outstanding_balance, 0) }}</strong>
                             @else
                                 <span class="badge badge-green">Clear</span>
                             @endif

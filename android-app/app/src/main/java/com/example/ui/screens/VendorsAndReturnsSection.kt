@@ -969,7 +969,7 @@ fun VendorEditorDialog(
     var isOpeningAdvance by remember { mutableStateOf((existing?.openingBalance ?: 0.0) >= 0.0) }
     var openingBalanceText by remember {
         mutableStateOf(
-            existing?.openingBalance?.let { if (abs(it) > 0.0) Formatters.formatDecimal(abs(it)) else "" } ?: ""
+            existing?.openingBalance?.let { if (abs(it) > 0.0) Formatters.formatWholePlain(abs(it)) else "" } ?: ""
         )
     }
     var openingProofPath by remember { mutableStateOf(existing?.openingProofImagePath) }
@@ -1967,7 +1967,7 @@ fun StockReturnEditorDialog(
     }
     var qtyText by remember(selectedProduct?.id) { mutableStateOf("") }
     var unitRateText by remember(selectedProduct?.id) {
-        mutableStateOf(selectedProduct?.purchasePrice?.takeIf { it > 0.0 }?.let { Formatters.formatDecimal(it) } ?: "")
+        mutableStateOf(selectedProduct?.purchasePrice?.takeIf { it > 0.0 }?.let { Formatters.formatWholePlain(it) } ?: "")
     }
     var deductionPctText by remember { mutableStateOf("0") }
     var cargoChargesText by remember { mutableStateOf("0") }

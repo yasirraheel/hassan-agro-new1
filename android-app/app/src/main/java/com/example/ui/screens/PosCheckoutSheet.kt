@@ -1494,10 +1494,10 @@ private fun ThermalReceiptPreviewCard(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
-            ThermalPreviewLine("TOTAL", Formatters.formatPkr(inv.grandTotal, currency), inkColor, bold = true)
-            ThermalPreviewLine("PAID (${inv.paymentMethod})", Formatters.formatPkr(inv.amountPaid, currency), mutedInk)
+            ThermalPreviewLine("TOTAL", Formatters.formatDocPkr(inv.grandTotal, currency), inkColor, bold = true)
+            ThermalPreviewLine("PAID (${inv.paymentMethod})", Formatters.formatDocPkr(inv.amountPaid, currency), mutedInk)
             if (!inv.isReturned && inv.balanceDue > 0.01) {
-                ThermalPreviewLine("CREDIT DUE", Formatters.formatPkr(inv.balanceDue, currency), ExpiredCrimson, bold = true)
+                ThermalPreviewLine("CREDIT DUE", Formatters.formatDocPkr(inv.balanceDue, currency), ExpiredCrimson, bold = true)
             }
             Text(
                 text = business.invoiceFooter.ifBlank { "Thank you for your business!" },

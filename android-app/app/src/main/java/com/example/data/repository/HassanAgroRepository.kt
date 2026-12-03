@@ -585,10 +585,13 @@ class HassanAgroRepository(
     suspend fun saveProduct(product: ProductEntity, performedById: String, performedByName: String) {
         productDao.upsert(
             product.copy(
-                // Brand and Company are one field (Company): if a save
-                // arrives with Company blank but a legacy Brand set, the
-                // Brand text moves into Company so it is never lost.
-                company = product.company.ifBlank { product.brand },
+                // Prices are whole rupees: what the product form shows is
+                // what gets saved, no hidden paisas in any price field.
+                purchasePrice = kotlin.math.round(product.purchasePrice),
+                mrpPrice = kotlin.math.round(product.mrpPrice),
+                distributorPrice = kotlin.math.round(product.distributorPrice),
+                wholesalerPrice = kotlin.math.round(product.wholesalerPrice),
+                retailPrice = kotlin.math.round(product.retailPrice),
                 performedById = performedById,
                 performedByName = performedByName,
                 updatedAt = System.currentTimeMillis(),
@@ -950,7 +953,7 @@ class HassanAgroRepository(
                 val resolvedVendor = if (vendorId.isNotBlank()) vendorDao.getById(vendorId) else null
                 val resolvedVendorId = resolvedVendor?.id ?: vendorId.trim()
                 val resolvedVendorName = resolvedVendor?.name
-                    ?: vendorNameFallback.trim().ifBlank { product.vendorName.ifBlank { product.brand } }
+                    ?: vendorNameFallback.trim().ifBlank { product.vendorName }
 
                 val calc = VendorLedgerMath.calculateStockReturn(
                     quantity = quantity,
@@ -1223,8 +1226,8 @@ class HassanAgroRepository(
         val draft = ProductEntity(
             businessId = item.businessId,
             name = item.productName,
-            brand = item.brand,
-            company = item.company.ifBlank { item.brand },
+            brand = "",
+            company = "",
             policy = item.policy,
             vendorId = vendorId,
             vendorName = vendorName,
@@ -1342,8 +1345,8 @@ class HassanAgroRepository(
                     businessId = businessId,
                     productName = row.productName.trim(),
                     packSize = row.packSize.trim(),
-                    brand = row.brand.trim(),
-                    company = row.company.trim().ifBlank { row.brand.trim() },
+                    brand = "",
+                    company = "",
                     batchNumber = row.batchNumber.trim(),
                     quantity = row.quantity,
                     value = VendorLedgerMath.round2(row.value),
@@ -1442,8 +1445,6 @@ class HassanAgroRepository(
                         purchasePrice = if (linkedDraft.purchasePrice > 0.0) linkedDraft.purchasePrice else matchingProduct.purchasePrice,
                         vendorId = if (vendorId.isNotBlank()) vendorId else matchingProduct.vendorId,
                         vendorName = if (vendorId.isNotBlank()) vendorName else matchingProduct.vendorName,
-                        brand = if (matchingProduct.brand.isBlank()) item.brand.trim() else matchingProduct.brand,
-                        company = if (matchingProduct.company.isBlank()) item.company.trim() else matchingProduct.company,
                         policy = if (matchingProduct.policy.isBlank()) item.policy.trim() else matchingProduct.policy,
                         performedById = performedById,
                         performedByName = performedByName,
@@ -1464,8 +1465,6 @@ class HassanAgroRepository(
                         purchasePrice = if (item.costPerUnit > 0.0) item.costPerUnit else matchingProduct.purchasePrice,
                         vendorId = if (vendorId.isNotBlank()) vendorId else matchingProduct.vendorId,
                         vendorName = if (vendorId.isNotBlank()) vendorName else matchingProduct.vendorName,
-                        brand = if (matchingProduct.brand.isBlank()) item.brand.trim() else matchingProduct.brand,
-                        company = if (matchingProduct.company.isBlank()) item.company.trim() else matchingProduct.company,
                         policy = if (matchingProduct.policy.isBlank()) item.policy.trim() else matchingProduct.policy,
                         performedById = performedById,
                         performedByName = performedByName,
@@ -1476,8 +1475,8 @@ class HassanAgroRepository(
                     ProductEntity(
                         businessId = item.businessId,
                         name = item.productName.trim(),
-                        brand = item.brand.trim(),
-                        company = item.company.trim().ifBlank { item.brand.trim() },
+                        brand = "",
+                        company = "",
                         policy = item.policy.trim(),
                         vendorId = vendorId,
                         vendorName = vendorName,
@@ -1507,7 +1506,7 @@ class HassanAgroRepository(
                     category = ExpenseCategory.STOCK_PURCHASE.label,
                     amount = item.value,
                     paymentMethod = "Vendor Account",
-                    payee = vendorName.ifBlank { item.brand.trim() },
+                    payee = vendorName,
                     notes = "${item.quantity} units x ${item.costPerUnit} (Settled via Vendor Balance) · CSV Import",
                     performedById = performedById,
                     performedByName = performedByName,
@@ -1620,8 +1619,8 @@ class HassanAgroRepository(
                 businessId = purchaseImport.businessId,
                 productName = item.productName.trim(),
                 packSize = item.packSize.trim(),
-                brand = item.brand.trim(),
-                company = item.company.trim().ifBlank { item.brand.trim() },
+                brand = "",
+                company = "",
                 batchNumber = item.batchNumber.trim(),
                 value = VendorLedgerMath.round2(item.value),
                 costPerUnit = costPerUnit,
@@ -1686,8 +1685,8 @@ class HassanAgroRepository(
             val updated = existing.copy(
                 productName = item.productName.trim(),
                 packSize = item.packSize.trim(),
-                brand = item.brand.trim(),
-                company = item.company.trim().ifBlank { item.brand.trim() },
+                brand = existing.brand,
+                company = existing.company,
                 batchNumber = item.batchNumber.trim(),
                 quantity = item.quantity,
                 value = VendorLedgerMath.round2(item.value),
@@ -1707,8 +1706,6 @@ class HassanAgroRepository(
                         linkedProduct.copy(
                             name = updated.productName,
                             packSize = updated.packSize,
-                            brand = updated.brand,
-                            company = updated.company,
                             policy = updated.policy,
                             batchNumber = updated.batchNumber,
                             stockQty = updated.quantity,

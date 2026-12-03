@@ -32,6 +32,28 @@ object InvoicePdfGenerator {
     private const val MARGIN = 36f
     private const val THERMAL_WIDTH = 226 // 80mm thermal receipt roll (~226pt)
 
+    // DOCUMENT formatting, deliberately separate from Formatters: working
+    // screens show whole rupees, but invoices, printed receipts and PDF
+    // reports keep their decimal formatting exactly as before (up to 2
+    // fraction digits, grouped). These two helpers replicate the exact
+    // rendering Formatters produced before the whole-rupee change.
+    private val docNumberFormat: java.text.NumberFormat =
+        java.text.NumberFormat.getNumberInstance(java.util.Locale.US).apply {
+            minimumFractionDigits = 0
+            maximumFractionDigits = 2
+        }
+
+    private fun docDecimal(amount: Double): String {
+        val sign = if (amount < 0) "-" else ""
+        return sign + docNumberFormat.format(kotlin.math.abs(amount))
+    }
+
+    private fun docPkr(amount: Double, currencySymbol: String = "Rs."): String {
+        val sym = currencySymbol.trim().ifBlank { "Rs." }
+        val prefix = if (amount < 0) "-$sym " else "$sym "
+        return prefix + docNumberFormat.format(kotlin.math.abs(amount))
+    }
+
     private fun loadBusinessLogo(business: BusinessEntity): Bitmap? {
         val customPath = business.logoFilePath
         if (!customPath.isNullOrBlank()) {
@@ -287,9 +309,9 @@ object InvoicePdfGenerator {
             }.take(30)
             canvas.drawText(label, pad, y, monoBold)
             y += 10f
-            val qtyRate = "  ${item.quantity} x ${Formatters.formatDecimal(item.unitPrice)}"
+            val qtyRate = "  ${item.quantity} x ${docDecimal(item.unitPrice)}"
             canvas.drawText(qtyRate, pad, y, monoMuted)
-            canvas.drawText(Formatters.formatDecimal(item.lineTotal), rightX, y, monoRight)
+            canvas.drawText(docDecimal(item.lineTotal), rightX, y, monoRight)
             y += 12f
         }
 
@@ -298,18 +320,18 @@ object InvoicePdfGenerator {
 
         // Totals
         canvas.drawText("Subtotal", pad, y, monoBody)
-        canvas.drawText(Formatters.formatDecimal(invoice.subtotal), rightX, y, monoRight)
+        canvas.drawText(docDecimal(invoice.subtotal), rightX, y, monoRight)
         y += 11f
 
         if (invoice.discountAmount > 0.0) {
             canvas.drawText("Discount", pad, y, monoBody)
-            canvas.drawText("-${Formatters.formatDecimal(invoice.discountAmount)}", rightX, y, monoRight)
+            canvas.drawText("-${docDecimal(invoice.discountAmount)}", rightX, y, monoRight)
             y += 11f
         }
 
         if (invoice.taxEnabled && invoice.taxRatePercent > 0.0) {
             canvas.drawText("Tax (${invoice.taxRatePercent}%)", pad, y, monoBody)
-            canvas.drawText(Formatters.formatDecimal(invoice.taxAmount), rightX, y, monoRight)
+            canvas.drawText(docDecimal(invoice.taxAmount), rightX, y, monoRight)
             y += 11f
         }
 
@@ -319,17 +341,17 @@ object InvoicePdfGenerator {
         val grandPaint = Paint(monoBold).apply { textSize = 10f }
         val grandRight = Paint(grandPaint).apply { textAlign = Paint.Align.RIGHT }
         canvas.drawText("TOTAL", pad, y, grandPaint)
-        canvas.drawText(Formatters.formatPkr(invoice.grandTotal, currency), rightX, y, grandRight)
+        canvas.drawText(docPkr(invoice.grandTotal, currency), rightX, y, grandRight)
         y += 12f
 
         canvas.drawText("Paid (${invoice.paymentMethod.take(12)})", pad, y, monoMuted)
-        canvas.drawText(Formatters.formatPkr(invoice.amountPaid, currency), rightX, y, monoRight)
+        canvas.drawText(docPkr(invoice.amountPaid, currency), rightX, y, monoRight)
         y += 11f
 
         if (invoice.balanceDue > 0.01 && !invoice.isReturned) {
             val duePaint = Paint(monoBoldRight).apply { color = theme.negativeAndroidColorInt() }
             canvas.drawText("BALANCE DUE", pad, y, monoBold)
-            canvas.drawText(Formatters.formatPkr(invoice.balanceDue, currency), rightX, y, duePaint)
+            canvas.drawText(docPkr(invoice.balanceDue, currency), rightX, y, duePaint)
             y += 12f
         }
 
@@ -579,8 +601,8 @@ object InvoicePdfGenerator {
             }
 
             canvas.drawText("${item.quantity}", colQtyX, baseline, rightBodyPaint)
-            canvas.drawText(Formatters.formatDecimal(item.unitPrice), colRateX, baseline, rightBodyPaint)
-            canvas.drawText(Formatters.formatDecimal(item.lineTotal), colAmtX, baseline, rightBoldPaint)
+            canvas.drawText(docDecimal(item.unitPrice), colRateX, baseline, rightBodyPaint)
+            canvas.drawText(docDecimal(item.lineTotal), colAmtX, baseline, rightBoldPaint)
 
             y += rH
             canvas.drawLine(pad, y, contentRight, y, strokePaint)
@@ -591,18 +613,18 @@ object InvoicePdfGenerator {
         // --- 4. Clean Right-Aligned Totals Card ---
         val sumLeft = contentRight - 178f
         canvas.drawText("Subtotal", sumLeft, y, mutedPaint)
-        canvas.drawText(Formatters.formatPkr(invoice.subtotal, currency), colAmtX, y, rightBodyPaint)
+        canvas.drawText(docPkr(invoice.subtotal, currency), colAmtX, y, rightBodyPaint)
         y += 14.5f
 
         if (invoice.discountAmount > 0.0) {
             canvas.drawText("Discount", sumLeft, y, mutedPaint)
-            canvas.drawText("-${Formatters.formatPkr(invoice.discountAmount, currency)}", colAmtX, y, rightBodyPaint)
+            canvas.drawText("-${docPkr(invoice.discountAmount, currency)}", colAmtX, y, rightBodyPaint)
             y += 14.5f
         }
 
         if (invoice.taxEnabled && invoice.taxRatePercent > 0.0) {
             canvas.drawText("Tax (${invoice.taxRatePercent}%)", sumLeft, y, mutedPaint)
-            canvas.drawText(Formatters.formatPkr(invoice.taxAmount, currency), colAmtX, y, rightBodyPaint)
+            canvas.drawText(docPkr(invoice.taxAmount, currency), colAmtX, y, rightBodyPaint)
             y += 14.5f
         }
 
@@ -623,17 +645,17 @@ object InvoicePdfGenerator {
             textAlign = Paint.Align.RIGHT
         }
         canvas.drawText("Total", sumLeft, y + 12f, totalLabelPaint)
-        canvas.drawText(Formatters.formatPkr(invoice.grandTotal, currency), colAmtX, y + 12f, totalValPaint)
+        canvas.drawText(docPkr(invoice.grandTotal, currency), colAmtX, y + 12f, totalValPaint)
         y += 32f
 
         canvas.drawText("Paid (${invoice.paymentMethod.take(12)})", sumLeft, y, mutedPaint)
-        canvas.drawText(Formatters.formatPkr(invoice.amountPaid, currency), colAmtX, y, rightBodyPaint)
+        canvas.drawText(docPkr(invoice.amountPaid, currency), colAmtX, y, rightBodyPaint)
 
         if (invoice.balanceDue > 0.01 && !invoice.isReturned) {
             y += 14.5f
             val duePaint = Paint(rightBoldPaint).apply { color = theme.negativeAndroidColorInt() }
             canvas.drawText("Balance Due", sumLeft, y, Paint(boldPaint).apply { color = theme.negativeAndroidColorInt() })
-            canvas.drawText(Formatters.formatPkr(invoice.balanceDue, currency), colAmtX, y, duePaint)
+            canvas.drawText(docPkr(invoice.balanceDue, currency), colAmtX, y, duePaint)
         }
 
         if (invoice.notes.isNotBlank()) {
@@ -759,17 +781,17 @@ object InvoicePdfGenerator {
 
         y += 54f
         val rows = mutableListOf(
-            "Total Sales Revenue ($invoiceCount invoices)" to Formatters.formatPkr(grossSales, currency),
-            "Cost of Goods Sold (COGS)" to Formatters.formatPkr(costOfGoodsSold, currency),
-            "Gross Profit" to Formatters.formatPkr(grossProfit, currency),
-            "Operating Expenses" to Formatters.formatPkr(totalExpenses, currency),
-            "Stock Purchases Spend (Asset Outflow)" to Formatters.formatPkr(stockPurchaseSpend, currency),
-            "Net Profit / Loss" to Formatters.formatPkr(netProfit, currency),
-            "Tax Collected" to Formatters.formatPkr(taxCollected, currency),
-            "Inventory Asset Value (Cost)" to Formatters.formatPkr(stockValuation, currency)
+            "Total Sales Revenue ($invoiceCount invoices)" to docPkr(grossSales, currency),
+            "Cost of Goods Sold (COGS)" to docPkr(costOfGoodsSold, currency),
+            "Gross Profit" to docPkr(grossProfit, currency),
+            "Operating Expenses" to docPkr(totalExpenses, currency),
+            "Stock Purchases Spend (Asset Outflow)" to docPkr(stockPurchaseSpend, currency),
+            "Net Profit / Loss" to docPkr(netProfit, currency),
+            "Tax Collected" to docPkr(taxCollected, currency),
+            "Inventory Asset Value (Cost)" to docPkr(stockValuation, currency)
         )
         if (inventoryRetailValue > 0.0) {
-            rows.add("Inventory Retail Value" to Formatters.formatPkr(inventoryRetailValue, currency))
+            rows.add("Inventory Retail Value" to docPkr(inventoryRetailValue, currency))
         }
         if (business.trackExpiry) {
             rows.add("Expiry Alerts" to "$expiringCount expiring soon, $expiredCount expired")
@@ -806,7 +828,7 @@ object InvoicePdfGenerator {
         } else {
             grouped.forEach { (cat, sum) ->
                 canvas.drawText(cat, MARGIN + 4f, y, bodyPaint)
-                canvas.drawText(Formatters.formatPkr(sum, currency), PAGE_WIDTH - MARGIN - 4f, y, rightBold)
+                canvas.drawText(docPkr(sum, currency), PAGE_WIDTH - MARGIN - 4f, y, rightBold)
                 y += 16f
             }
         }
@@ -824,7 +846,7 @@ object InvoicePdfGenerator {
                     y,
                     bodyPaint
                 )
-                canvas.drawText(Formatters.formatPkr(exp.amount, currency), PAGE_WIDTH - MARGIN - 4f, y, rightBold)
+                canvas.drawText(docPkr(exp.amount, currency), PAGE_WIDTH - MARGIN - 4f, y, rightBold)
                 y += 15f
             }
         }

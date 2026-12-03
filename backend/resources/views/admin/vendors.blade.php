@@ -5,22 +5,22 @@
 <div class="grid-4">
     <div class="card">
         <div class="kpi-label">Advance With Vendors</div>
-        <div class="kpi-val" style="color:var(--success);">Rs. {{ number_format($totalAdvance, 2) }}</div>
+        <div class="kpi-val" style="color:var(--success);">Rs. {{ number_format($totalAdvance, 0) }}</div>
         <div class="kpi-sub">Prepaid balance available for stock purchases</div>
     </div>
     <div class="card">
         <div class="kpi-label">Payable Due to Vendors</div>
-        <div class="kpi-val" style="color:var(--danger);">Rs. {{ number_format($totalPayable, 2) }}</div>
+        <div class="kpi-val" style="color:var(--danger);">Rs. {{ number_format($totalPayable, 0) }}</div>
         <div class="kpi-sub">Outstanding balance owed to suppliers</div>
     </div>
     <div class="card">
         <div class="kpi-label">Pending Return Approval</div>
-        <div class="kpi-val" style="color:var(--warn);">Rs. {{ number_format($pendingReturnTotal, 2) }}</div>
+        <div class="kpi-val" style="color:var(--warn);">Rs. {{ number_format($pendingReturnTotal, 0) }}</div>
         <div class="kpi-sub">{{ $pendingReturnCount }} requests · {{ number_format($pendingReturnUnits) }} units awaiting company approval</div>
     </div>
     <div class="card">
         <div class="kpi-label">Approved Return Refunds</div>
-        <div class="kpi-val" style="color:var(--primary);">Rs. {{ number_format($approvedReturnTotal, 2) }}</div>
+        <div class="kpi-val" style="color:var(--primary);">Rs. {{ number_format($approvedReturnTotal, 0) }}</div>
         <div class="kpi-sub">Settled via vendor credit or direct refund</div>
     </div>
 </div>
@@ -95,7 +95,7 @@
                             <td><span class="badge badge-gray">{{ $bizMap[$v->business_id]->name ?? '-' }}</span></td>
                             <td class="num" style="text-align:right;">
                                 @if($v->opening_balance > 0)
-                                    <span style="color:var(--success);">+Rs. {{ number_format($v->opening_balance, 2) }}</span>
+                                    <span style="color:var(--success);">+Rs. {{ number_format($v->opening_balance, 0) }}</span>
                                 @elseif($v->opening_balance < 0)
                                     <span style="color:var(--danger);">-Rs. {{ number_format(abs($v->opening_balance), 2) }}</span>
                                 @else
@@ -104,7 +104,7 @@
                             </td>
                             <td class="num" style="text-align:right;">
                                 @if($v->live_balance > 0)
-                                    <span class="badge badge-green">Advance: Rs. {{ number_format($v->live_balance, 2) }}</span>
+                                    <span class="badge badge-green">Advance: Rs. {{ number_format($v->live_balance, 0) }}</span>
                                 @elseif($v->live_balance < 0)
                                     <span class="badge badge-red">Payable: Rs. {{ number_format(abs($v->live_balance), 2) }}</span>
                                 @else
@@ -113,7 +113,7 @@
                             </td>
                             <td class="num" style="text-align:right;">
                                 @if($v->pending_returns > 0)
-                                    <span class="badge badge-amber">Pending: Rs. {{ number_format($v->pending_returns, 2) }}</span>
+                                    <span class="badge badge-amber">Pending: Rs. {{ number_format($v->pending_returns, 0) }}</span>
                                 @else
                                     <span style="color:var(--muted); font-size:12px;">None</span>
                                 @endif

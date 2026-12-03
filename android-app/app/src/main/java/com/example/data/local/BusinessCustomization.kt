@@ -287,16 +287,18 @@ fun calculateSuggestedTierPrices(
     } else {
         landed * (1.0 + marginValue.coerceAtLeast(0.0) / 100.0)
     }
-    fun round2(v: Double): Double = kotlin.math.round(v * 100.0) / 100.0
+    // Whole rupees only: suggested prices never carry paisas (the panel's
+    // computeSuggestedTiersForBusiness rounds the same way).
+    fun roundWhole(v: Double): Double = kotlin.math.round(v)
 
-    val dist = round2(baseFloor * (1.0 + rules.distributorStep.coerceAtLeast(0.0) / 100.0))
-    val whls = round2(baseFloor * (1.0 + rules.wholesalerStep.coerceAtLeast(0.0) / 100.0))
-    val ret = round2(baseFloor * (1.0 + rules.retailStep.coerceAtLeast(0.0) / 100.0))
-    val mrp = round2(baseFloor * (1.0 + rules.mrpStep.coerceAtLeast(0.0) / 100.0))
+    val dist = roundWhole(baseFloor * (1.0 + rules.distributorStep.coerceAtLeast(0.0) / 100.0))
+    val whls = roundWhole(baseFloor * (1.0 + rules.wholesalerStep.coerceAtLeast(0.0) / 100.0))
+    val ret = roundWhole(baseFloor * (1.0 + rules.retailStep.coerceAtLeast(0.0) / 100.0))
+    val mrp = roundWhole(baseFloor * (1.0 + rules.mrpStep.coerceAtLeast(0.0) / 100.0))
 
     return SuggestedTierPrices(
-        landedCost = round2(landed),
-        baseFloorPrice = round2(baseFloor),
+        landedCost = roundWhole(landed),
+        baseFloorPrice = roundWhole(baseFloor),
         distributorPrice = dist,
         wholesalerPrice = whls,
         retailPrice = ret,

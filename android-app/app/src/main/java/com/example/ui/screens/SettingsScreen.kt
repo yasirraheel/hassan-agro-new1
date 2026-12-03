@@ -2023,7 +2023,7 @@ private fun QuickPricingMarginSettingsCard(
                     // Preview line: flat text on the card itself, no tinted
                     // inner box (no box-in-box anywhere in the app).
                     Text(
-                        text = "Preview on Cost 1,000 → ${business.tierLabel(PricingTier.DISTRIBUTOR)}: ${Formatters.formatDecimal(sample.distributorPrice)} • ${business.tierLabel(PricingTier.WHOLESALER)}: ${Formatters.formatDecimal(sample.wholesalerPrice)} • ${business.tierLabel(PricingTier.RETAIL)}: ${Formatters.formatDecimal(sample.retailPrice)} • ${business.tierLabel(PricingTier.MRP)}: ${Formatters.formatDecimal(sample.mrpPrice)}",
+                        text = "Preview on Cost 1,000 → ${business.tierLabel(PricingTier.DISTRIBUTOR)}: ${Formatters.formatWhole(sample.distributorPrice)} • ${business.tierLabel(PricingTier.WHOLESALER)}: ${Formatters.formatWhole(sample.wholesalerPrice)} • ${business.tierLabel(PricingTier.RETAIL)}: ${Formatters.formatWhole(sample.retailPrice)} • ${business.tierLabel(PricingTier.MRP)}: ${Formatters.formatWhole(sample.mrpPrice)}",
                         style = MonoCodeSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

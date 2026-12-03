@@ -4,7 +4,7 @@
 @section('content')
 <div class="toolbar" style="justify-content:space-between;">
     <form method="GET" action="{{ route('admin.products') }}" style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; flex:1;">
-        <input class="input" name="q" value="{{ $search }}" placeholder="Search product, company, SKU, batch, admin..." style="max-width:300px;">
+        <input class="input" name="q" value="{{ $search }}" placeholder="Search product, SKU, batch, admin..." style="max-width:300px;">
         <select name="filter" onchange="this.form.submit()" style="width:auto;">
             <option value="all" {{ $filter === 'all' ? 'selected' : '' }}>All Stock</option>
             <option value="low" {{ $filter === 'low' ? 'selected' : '' }}>Low Stock</option>
@@ -53,7 +53,6 @@
                             @if($p->pack_size)<span class="badge badge-gray" style="margin-left:4px;">{{ $p->pack_size }}</span>@endif
                             <div style="font-size:12px; color:var(--muted);">
                                 {{ $bizMap[$p->business_id]->name ?? 'Business' }}
-                                @if(!empty($p->company ?? '')) · {{ $p->company }} @elseif($p->brand) · {{ $p->brand }} @endif
                                 @if($p->batch_number) · {{ $p->batch_number }} @endif
                                 @if($p->barcode) · SKU: {{ $p->barcode }} @endif
                             </div>
@@ -170,10 +169,6 @@
                     <input class="input" name="name" id="prod_name" required placeholder="Enter item name">
                 </div>
                 <div class="field">
-                    <label>Company</label>
-                    <input class="input" name="company" id="prod_company">
-                </div>
-                <div class="field">
                     <label id="prod_pack_label">Unit / Size</label>
                     <input class="input" name="pack_size" id="prod_pack">
                 </div>
@@ -261,6 +256,13 @@
                     </div>
                 </div>
 
+                {{-- Calculator row controls share ONE locked height: the custom
+                     dropdown trigger (.cs-btn, 46px panel-wide) is matched down
+                     to the standard .input height (40px) inside this row only,
+                     so Margin Mode and Min Margin sit exactly level. --}}
+                <style>
+                    .calc-mode-field .cs-btn { min-height: 40px; height: 40px; padding-top: 0; padding-bottom: 0; }
+                </style>
                 {{-- Smart Cost & Margin Calculator (no tax here: tax applies once, at POS checkout) --}}
                 <div class="field form-full" style="border-top:1px solid var(--border); border-bottom:1px solid var(--border); padding:12px 0;">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
@@ -268,7 +270,7 @@
                         <button type="button" class="btn btn-sm" onclick="autoCalcTierPrices(true)" style="white-space:nowrap;">Recalculate</button>
                     </div>
                     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end;">
-                        <div class="field" style="flex:0 0 170px; margin:0;">
+                        <div class="field calc-mode-field" style="flex:0 0 170px; margin:0;">
                             <label>Margin Mode</label>
                             <select name="margin_mode" id="prod_margin_mode" onchange="autoCalcTierPrices(false)">
                                 <option value="PERCENT">Profit %</option>
@@ -281,7 +283,6 @@
                         </div>
                     </div>
                     <div id="prod_calc_summary" class="num" style="font-size:12.5px; color:var(--primary); margin-top:8px;"></div>
-                    <div id="prod_margin_hint" style="font-size:12px; color:var(--muted); margin-top:2px;"></div>
                 </div>
 
                 <div class="field form-full" style="margin-bottom:-6px;">
@@ -412,7 +413,11 @@ function bizData() {
 }
 
 function fmtNum(v) {
-    return (Math.round(v * 100) / 100).toLocaleString(undefined, { maximumFractionDigits: 2 });
+    return Math.round(v).toLocaleString(undefined, { maximumFractionDigits: 0 });
+}
+
+function wholeVal(v) {
+    return Math.round(parseFloat(v ?? 0) || 0);
 }
 
 function markTierManual(key) {
@@ -439,7 +444,7 @@ function computeSuggestion() {
     const r = getCalcRules();
     const landed = cost;
     const baseFloor = r.mode === 'FLAT' ? (landed + r.margin) : (landed * (1 + r.margin / 100));
-    const round2 = (v) => Math.round(v * 100) / 100;
+    const round2 = (v) => Math.round(v);
     return {
         landed: round2(landed),
         baseFloor: round2(baseFloor),
@@ -464,11 +469,6 @@ function updateMarginHint() {
     const s = computeSuggestion();
     const r = s.rules;
     const cur = bizData().currency;
-    const hint = document.getElementById('prod_margin_hint');
-    if (hint) {
-        const baseTxt = r.mode === 'FLAT' ? `+${r.margin} flat` : `+${r.margin}%`;
-        hint.textContent = `Settings Steps: Dist +${r.dist}% • Whls +${r.whole}% • Retail +${r.retail}% • MRP +${r.mrp}% (margin ${baseTxt})`;
-    }
     const summary = document.getElementById('prod_calc_summary');
     if (summary) {
         const cost = Math.max(0, parseFloat(document.getElementById('prod_cost').value) || 0);
@@ -672,9 +672,6 @@ function openProductModal(p = null) {
         document.getElementById('prod_biz').value = p.business_id;
         applyBusinessFormData();
         document.getElementById('prod_name').value = p.name || '';
-        // One Company field: the stored Company wins, a legacy stored
-        // Brand fills it when Company is empty (nothing is lost).
-        document.getElementById('prod_company').value = p.company || p.brand || '';
         document.getElementById('prod_policy').value = p.policy || '';
         document.getElementById('prod_pack').value = p.pack_size || '';
         const catSel = document.getElementById('prod_cat');
@@ -697,11 +694,11 @@ function openProductModal(p = null) {
         document.getElementById('prod_batch').value = p.batch_number || '';
         document.getElementById('prod_stock').value = p.stock_qty ?? 0;
         document.getElementById('prod_low').value = p.low_stock_threshold ?? 10;
-        document.getElementById('prod_cost').value = p.purchase_price ?? 0;
-        document.getElementById('prod_mrp').value = p.mrp_price ?? 0;
-        document.getElementById('prod_dist').value = p.distributor_price ?? 0;
-        document.getElementById('prod_whole').value = p.wholesaler_price ?? 0;
-        document.getElementById('prod_retail').value = p.retail_price ?? 0;
+        document.getElementById('prod_cost').value = wholeVal(p.purchase_price);
+        document.getElementById('prod_mrp').value = wholeVal(p.mrp_price);
+        document.getElementById('prod_dist').value = wholeVal(p.distributor_price);
+        document.getElementById('prod_whole').value = wholeVal(p.wholesaler_price);
+        document.getElementById('prod_retail').value = wholeVal(p.retail_price);
         document.getElementById('prod_record_expense').checked = false;
         editingOriginalQty = parseInt(p.stock_qty ?? 0, 10) || 0;
         manualTiers = {

@@ -557,10 +557,10 @@ class AdminController extends Controller
             : ($cost * (1.0 + $marginVal / 100.0));
 
         return [
-            'distributor' => round($baseFloor * (1.0 + max(0.0, (float) ($rules['distributorStep'] ?? 0.0)) / 100.0), 2),
-            'wholesaler' => round($baseFloor * (1.0 + max(0.0, (float) ($rules['wholesalerStep'] ?? 5.0)) / 100.0), 2),
-            'retail' => round($baseFloor * (1.0 + max(0.0, (float) ($rules['retailStep'] ?? 12.0)) / 100.0), 2),
-            'mrp' => round($baseFloor * (1.0 + max(0.0, (float) ($rules['mrpStep'] ?? 20.0)) / 100.0), 2),
+            'distributor' => round($baseFloor * (1.0 + max(0.0, (float) ($rules['distributorStep'] ?? 0.0)) / 100.0)),
+            'wholesaler' => round($baseFloor * (1.0 + max(0.0, (float) ($rules['wholesalerStep'] ?? 5.0)) / 100.0)),
+            'retail' => round($baseFloor * (1.0 + max(0.0, (float) ($rules['retailStep'] ?? 12.0)) / 100.0)),
+            'mrp' => round($baseFloor * (1.0 + max(0.0, (float) ($rules['mrpStep'] ?? 20.0)) / 100.0)),
         ];
     }
 
@@ -603,7 +603,9 @@ class AdminController extends Controller
             $dist = ($purchasePrice > 0 && (float) $suggested['distributor'] > 0) ? (float) $suggested['distributor'] : $whls;
         }
 
-        return ['mrp' => $mrp, 'distributor' => $dist, 'wholesaler' => $whls, 'retail' => $retail];
+        // Whole rupees only: the form shows whole prices, so whole
+        // prices are what save (no hidden paisas in any price field).
+        return ['mrp' => round($mrp), 'distributor' => round($dist), 'wholesaler' => round($whls), 'retail' => round($retail)];
     }
 
     /**
@@ -670,7 +672,7 @@ class AdminController extends Controller
      * - The Stock Purchase expense is logged only when the form's "Log as
      *   Stock Purchase spend" box is checked; its payment method becomes
      *   "Vendor Account" under vendor-account settlement, and its payee is
-     *   the vendor name (falling back to the brand), as in the app.
+     *   the vendor name, as in the app.
      *
      * @param array<string, mixed> $data
      * @return string Extra success-message fragment ('' when nothing posted).
@@ -709,7 +711,7 @@ class AdminController extends Controller
         $this->vendorLedger->ensureTablesExist();
         if ($settlement !== 'NONE' && Schema::hasTable('vendor_transactions')) {
             $label = "{$productName} (+{$addedQty})";
-            $notes = "{$addedQty} units x " . number_format($unitCost, 2);
+            $notes = "{$addedQty} units x " . number_format($unitCost, 0);
             $stockTx = [
                 'id' => (string) Str::uuid(),
                 'business_id' => $businessId,
@@ -772,11 +774,11 @@ class AdminController extends Controller
         $stockExpInsert = [
             'id' => $stockExpId,
             'business_id' => $businessId,
-            'title' => "Stock Purchase: {$productName} ({$addedQty} × " . number_format($unitCost, 2) . ')',
+            'title' => "Stock Purchase: {$productName} ({$addedQty} × " . number_format($unitCost, 0) . ')',
             'category' => 'Stock Purchase',
             'amount' => $total,
             'payment_method' => $expenseMethod,
-            'payee' => $vendorName !== '' ? $vendorName : (string) (($product->company ?? '') !== '' ? $product->company : ($data['brand'] ?? '')),
+            'payee' => $vendorName,
             'notes' => ($isRestock
                 ? "Auto-logged when restocking {$addedQty} units of {$productName} via product edit"
                 : "Auto-logged when adding {$addedQty} units of {$productName}")
@@ -1117,7 +1119,7 @@ class AdminController extends Controller
         $this->purchaseImports->ensureTablesExist();
         $now = $this->rbac->nowMs();
         $expiryMs = $this->productFormExpiryMs($data, null);
-        $purchasePrice = (float) ($data['purchase_price'] ?? 0);
+        $purchasePrice = round((float) ($data['purchase_price'] ?? 0));
         $tiers = $this->productFormTierPrices($data, $purchasePrice);
         $mrpPrice = $tiers['mrp'];
         $distPrice = $tiers['distributor'];
@@ -1125,14 +1127,9 @@ class AdminController extends Controller
         $retailPrice = $tiers['retail'];
         [$vendorId, $vendorName] = $this->productFormVendor($data);
 
-        // Brand and Company are a single field now (Company): Company
-        // wins, a legacy Brand value fills it when Company is empty, so
-        // no stored brand text is lost. The brand column stays in
-        // storage (sync carries it) but no form shows it anymore.
-        $company = trim((string) ($data['company'] ?? ''));
-        if ($company === '') {
-            $company = trim((string) ($data['brand'] ?? ''));
-        }
+        // No Company field anymore: the supplier vendor IS the company.
+        // The brand/company columns stay in storage (sync carries them)
+        // but the form no longer writes them; new products store ''.
         // Unsaved-work auto-draft: the form posts save_as_draft when it
         // is closed with meaningful input. A draft posts NO accounting.
         $saveAsDraft = $request->boolean('save_as_draft');
@@ -1147,8 +1144,8 @@ class AdminController extends Controller
             'id' => $productId,
             'business_id' => $data['business_id'],
             'name' => $productName,
-            'brand' => (string) ($data['brand'] ?? ''),
-            'company' => $company,
+            'brand' => '',
+            'company' => '',
             'policy' => (string) ($data['policy'] ?? ''),
             'category' => $data['category'],
             'pack_size' => (string) ($data['pack_size'] ?? ''),
@@ -1244,30 +1241,20 @@ class AdminController extends Controller
         $oldProduct = DB::table('products')->where('id', $id)->first();
         $now = $this->rbac->nowMs();
         $expiryMs = $this->productFormExpiryMs($data, $oldProduct);
-        $purchasePrice = (float) ($data['purchase_price'] ?? 0);
+        $purchasePrice = round((float) ($data['purchase_price'] ?? 0));
         $tiers = $this->productFormTierPrices($data, $purchasePrice);
         [$vendorId, $vendorName] = $this->productFormVendor($data);
 
-        // Single Company field (see storeProduct): Company wins, then a
-        // submitted legacy Brand, then the stored Brand of the product
-        // being edited. The stored brand itself is preserved untouched
-        // when the form sends none (the form has no Brand input anymore).
-        $company = trim((string) ($data['company'] ?? ''));
-        if ($company === '') {
-            $company = trim((string) ($data['brand'] ?? ''));
-        }
-        if ($company === '' && $oldProduct) {
-            $company = trim((string) ($oldProduct->brand ?? ''));
-        }
+        // No Company field anymore (see storeProduct): the stored
+        // brand/company values are preserved untouched on edit; the
+        // form neither shows nor writes them.
         $saveAsDraft = $request->boolean('save_as_draft');
 
         $prodUpdate = [
             'business_id' => $data['business_id'],
             'name' => trim($data['name']),
-            'brand' => array_key_exists('brand', $data)
-                ? (string) $data['brand']
-                : (string) ($oldProduct->brand ?? ''),
-            'company' => $company,
+            'brand' => (string) ($oldProduct->brand ?? ''),
+            'company' => (string) ($oldProduct->company ?? ''),
             'policy' => (string) ($data['policy'] ?? ''),
             'category' => $data['category'],
             'pack_size' => (string) ($data['pack_size'] ?? ''),
@@ -1431,11 +1418,11 @@ class AdminController extends Controller
             $restockExpInsert = [
                 'id' => $restockExpId,
                 'business_id' => (string) $product->business_id,
-                'title' => "Stock Restock: {$product->name} (+{$delta} × " . number_format($unitCost, 2) . ')',
+                'title' => "Stock Restock: {$product->name} (+{$delta} × " . number_format($unitCost, 0) . ')',
                 'category' => 'Stock Purchase',
                 'amount' => $totalCost,
                 'payment_method' => $payMethod,
-                'payee' => (string) ($product->brand ?? ''),
+                'payee' => (string) ($product->vendor_name ?? ''),
                 'notes' => "Restocked +{$delta} units via Admin Panel",
                 'performed_by_id' => $adminId,
                 'performed_by_name' => $adminName,

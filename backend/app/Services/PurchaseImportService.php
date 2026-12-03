@@ -334,13 +334,12 @@ class PurchaseImportService
             'business_id' => $businessId,
             'product_name' => trim((string) ($row['product_name'] ?? '')),
             'pack_size' => trim((string) ($row['pack_size'] ?? '')),
-            'brand' => trim((string) ($row['brand'] ?? '')),
-            // Brand and Company are one field now (Company): the Company
-            // column wins, a Brand-only row lands in Company, so no brand
-            // text is ever lost.
-            'company' => trim((string) ($row['company'] ?? '')) !== ''
-                ? trim((string) ($row['company'] ?? ''))
-                : trim((string) ($row['brand'] ?? '')),
+            // Brand and Company columns are still ACCEPTED in the CSV
+            // (files in the wild carry them), but their values are no
+            // longer stored anywhere: the supplier vendor is the company,
+            // so a product has no company of its own.
+            'brand' => '',
+            'company' => '',
             'batch_number' => trim((string) ($row['batch_number'] ?? '')),
             'quantity' => $qty,
             'value' => $value,
@@ -384,7 +383,7 @@ class PurchaseImportService
      * Creates the DRAFT product for one imported line, so the line is
      * visible and editable in the Products list from the moment of import.
      *
-     * The draft carries the CSV values (name, pack size, brand, company,
+     * The draft carries the CSV values (name, pack size,
      * batch, quantity as its stock figure, cost per unit as purchase price)
      * and is flagged is_draft: it is NOT sellable and its stock only becomes
      * available when the line is completed (product form save), which is
@@ -436,9 +435,6 @@ class PurchaseImportService
             $productRow['vendor_id'] = $vendor ? (string) $vendor->id : '';
             $productRow['vendor_name'] = $vendor ? (string) $vendor->name : '';
         }
-        if (Schema::hasColumn('products', 'company')) {
-            $productRow['company'] = (string) $itemRow['company'];
-        }
         if (Schema::hasColumn('products', 'policy')) {
             $productRow['policy'] = (string) $itemRow['policy'];
         }
@@ -453,7 +449,7 @@ class PurchaseImportService
             null,
             null,
             $productRow,
-            "Draft product '{$itemRow['product_name']}' created from CSV import (Qty: {$qty}, Cost: " . number_format($cost, 2) . '), pending completion in the product form'
+            "Draft product '{$itemRow['product_name']}' created from CSV import (Qty: {$qty}, Cost: " . number_format($cost, 0) . '), pending completion in the product form'
         );
 
         return $productId;
@@ -632,8 +628,8 @@ class PurchaseImportService
         $update = [
             'product_name' => trim((string) $fields['product_name']),
             'pack_size' => trim((string) ($fields['pack_size'] ?? '')),
-            'brand' => trim((string) ($fields['brand'] ?? '')),
-            'company' => trim((string) ($fields['company'] ?? '')),
+            'brand' => '',
+            'company' => '',
             'batch_number' => trim((string) ($fields['batch_number'] ?? '')),
             'quantity' => $qty,
             'value' => $value,
@@ -662,9 +658,6 @@ class PurchaseImportService
                     'updated_at_ms' => $now,
                     'server_modified_at_ms' => $now,
                 ];
-                if (Schema::hasColumn('products', 'company')) {
-                    $productSync['company'] = $update['company'];
-                }
                 if (Schema::hasColumn('products', 'policy')) {
                     $productSync['policy'] = $update['policy'];
                 }
@@ -872,12 +865,6 @@ class PurchaseImportService
                         $mergeUpdate['vendor_id'] = $vendorId;
                         $mergeUpdate['vendor_name'] = $vendorName;
                     }
-                    if (trim((string) ($activeMatch->brand ?? '')) === '' && trim((string) $item->brand) !== '') {
-                        $mergeUpdate['brand'] = (string) $item->brand;
-                    }
-                    if (Schema::hasColumn('products', 'company') && trim((string) ($activeMatch->company ?? '')) === '' && trim((string) $item->company) !== '') {
-                        $mergeUpdate['company'] = (string) $item->company;
-                    }
                     if (Schema::hasColumn('products', 'policy') && trim((string) ($activeMatch->policy ?? '')) === '' && trim((string) $item->policy) !== '') {
                         $mergeUpdate['policy'] = (string) $item->policy;
                     }
@@ -961,12 +948,6 @@ class PurchaseImportService
                     $productUpdate['vendor_id'] = $vendorId;
                     $productUpdate['vendor_name'] = $vendorName;
                 }
-                if (trim((string) ($product->brand ?? '')) === '' && trim((string) $item->brand) !== '') {
-                    $productUpdate['brand'] = (string) $item->brand;
-                }
-                if (Schema::hasColumn('products', 'company') && trim((string) ($product->company ?? '')) === '' && trim((string) $item->company) !== '') {
-                    $productUpdate['company'] = (string) $item->company;
-                }
                 if (Schema::hasColumn('products', 'policy') && trim((string) ($product->policy ?? '')) === '' && trim((string) $item->policy) !== '') {
                     $productUpdate['policy'] = (string) $item->policy;
                 }
@@ -1020,9 +1001,6 @@ class PurchaseImportService
                     $productRow['vendor_id'] = $vendorId;
                     $productRow['vendor_name'] = $vendorName;
                 }
-                if (Schema::hasColumn('products', 'company')) {
-                    $productRow['company'] = (string) $item->company;
-                }
                 if (Schema::hasColumn('products', 'policy')) {
                     $productRow['policy'] = (string) $item->policy;
                 }
@@ -1037,7 +1015,7 @@ class PurchaseImportService
                     null,
                     null,
                     $productRow,
-                    "Added product '{$item->product_name}' from approved import (Stock: {$qty}, Cost: " . number_format($cost, 2) . ')'
+                    "Added product '{$item->product_name}' from approved import (Stock: {$qty}, Cost: " . number_format($cost, 0) . ')'
                 );
             }
             }
@@ -1050,12 +1028,12 @@ class PurchaseImportService
                 // Same title the normal product-form purchase posts
                 // (AdminController::recordProductPurchaseAccounting), so a
                 // completed import is indistinguishable from a manual add.
-                'title' => "Stock Purchase: {$item->product_name} ({$qty} × " . number_format($cost, 2) . ')',
+                'title' => "Stock Purchase: {$item->product_name} ({$qty} × " . number_format($cost, 0) . ')',
                 'category' => 'Stock Purchase',
                 'amount' => $value,
                 'payment_method' => 'Vendor Account',
-                'payee' => $vendorName !== '' ? $vendorName : (string) ($item->company ?: $item->brand),
-                'notes' => "{$qty} units x " . number_format($cost, 2) . ' (Settled via Vendor Balance) · CSV Import',
+                'payee' => $vendorName,
+                'notes' => "{$qty} units x " . number_format($cost, 0) . ' (Settled via Vendor Balance) · CSV Import',
                 'performed_by_id' => (string) ($actor['id'] ?? ''),
                 'performed_by_name' => (string) ($actor['name'] ?? 'Admin'),
                 'expense_date_millis' => $now,
