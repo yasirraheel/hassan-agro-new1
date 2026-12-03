@@ -319,10 +319,27 @@ class AuditLogService
         if (in_array($key, self::BOOL_KEYS, true)) {
             return (bool) $a === (bool) $b;
         }
+        if (is_array($a) || is_array($b)) {
+            return json_encode($a) === json_encode($b);
+        }
         if (is_numeric($a) && is_numeric($b)) {
             return abs((float) $a - (float) $b) < 0.0001;
         }
         return trim((string) ($a ?? '')) === trim((string) ($b ?? ''));
+    }
+
+    private function formatElement(mixed $item): string
+    {
+        if ($item === null) {
+            return '';
+        }
+        if (is_bool($item)) {
+            return $item ? 'Yes' : 'No';
+        }
+        if (is_scalar($item)) {
+            return (string) $item;
+        }
+        return json_encode($item, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '';
     }
 
     private function formatDisplayValue(string $key, mixed $val): string
@@ -348,18 +365,18 @@ class AuditLogService
             return $val ? 'Yes' : 'No';
         }
         if (is_array($val)) {
-            return implode(', ', array_map('strval', $val));
+            return implode(', ', array_map(fn ($item) => $this->formatElement($item), $val));
         }
         $str = (string) $val;
         if (str_ends_with($key, '_json')) {
             $decoded = json_decode($str, true);
             if (is_array($decoded)) {
                 if (array_is_list($decoded)) {
-                    return implode(', ', array_map('strval', $decoded));
+                    return implode(', ', array_map(fn ($item) => $this->formatElement($item), $decoded));
                 }
                 $parts = [];
                 foreach ($decoded as $dk => $dv) {
-                    $parts[] = "{$dk}: " . (is_scalar($dv) ? (string) $dv : json_encode($dv));
+                    $parts[] = "{$dk}: " . $this->formatElement($dv);
                 }
                 return implode(', ', $parts);
             }
