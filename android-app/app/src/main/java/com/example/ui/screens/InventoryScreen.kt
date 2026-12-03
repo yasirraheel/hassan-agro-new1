@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FloatingActionButton
@@ -292,6 +293,31 @@ fun InventoryScreen(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text("Scan", maxLines = 1, softWrap = false)
+                        }
+                    }
+
+                    // Shortcut to the CSV purchase import (switches to the Imports tab)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        OutlinedButton(
+                            onClick = { activeSubTab = InventorySubTab.IMPORTS },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier
+                                .height(40.dp)
+                                .testTag("inventory_import_csv_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.UploadFile,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Import CSV", maxLines = 1, softWrap = false)
                         }
                     }
 

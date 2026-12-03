@@ -3,15 +3,33 @@ package com.example.util
 import com.example.data.repository.PurchaseImportCsvRow
 
 /**
- * Minimal CSV parser for supplier purchase invoices (Four Brothers style):
- * handles quoted fields, commas and escaped quotes ("") inside quotes, and CRLF/LF rows.
- * Headers are matched case-insensitively: "Product Name", "Pack Size", "Brand",
- * "Company", "Batch", "Quantity", "Value", "Policy", "Vendor".
+ * CSV parser for supplier purchase invoices (Four Brothers style): handles
+ * quoted fields, escaped quotes ("") inside quotes, and CRLF/LF rows.
+ *
+ * Like the admin panel parser, it is forgiving about how spreadsheet tools
+ * save CSVs: a UTF-8 BOM is stripped, the delimiter (comma, semicolon or
+ * tab) is auto-detected from the header line (Excel in many locales exports
+ * semicolon files), and headers are matched on their squashed form, so
+ * "Product Name", "ProductName", "Qty." and "Qty (pcs)" all match.
+ * UTF-16 files are decoded to text by the repository reader before parsing.
  */
 object CsvPurchaseParser {
 
+    private val KNOWN_HEADERS = setOf(
+        "productname", "product", "itemname", "item",
+        "packsize", "pack", "size", "unitpacksize", "unitsize",
+        "brand", "company",
+        "batch", "batchnumber", "batchno", "batchlot", "lot",
+        "quantity", "qty",
+        "value", "amount", "totalvalue", "total",
+        "policy",
+        "vendor", "vendorname", "supplier", "suppliername"
+    )
+
     fun parse(csvText: String): List<PurchaseImportCsvRow> {
-        val records = parseRecords(csvText.removePrefix("\uFEFF"))
+        val text = csvText.removePrefix("\uFEFF")
+        val delimiter = detectDelimiter(text)
+        val records = parseRecords(text, delimiter)
         if (records.size < 2) return emptyList()
 
         val headers = records.first().map { normalizeHeader(it) }
@@ -20,16 +38,16 @@ object CsvPurchaseParser {
                 headers.indexOf(name).takeIf { it >= 0 }
             } ?: -1
 
-        val productIdx = columnIndex("product name", "product", "item name", "item")
+        val productIdx = columnIndex("productname", "product", "itemname", "item")
         if (productIdx < 0) return emptyList()
-        val packSizeIdx = columnIndex("pack size", "packsize", "size", "unit / size")
+        val packSizeIdx = columnIndex("packsize", "pack", "size", "unitpacksize", "unitsize")
         val brandIdx = columnIndex("brand")
         val companyIdx = columnIndex("company")
-        val batchIdx = columnIndex("batch", "batch number", "batch / lot", "lot")
+        val batchIdx = columnIndex("batch", "batchnumber", "batchno", "batchlot", "lot")
         val quantityIdx = columnIndex("quantity", "qty")
-        val valueIdx = columnIndex("value", "amount", "total value", "total")
+        val valueIdx = columnIndex("value", "amount", "totalvalue", "total")
         val policyIdx = columnIndex("policy")
-        val vendorIdx = columnIndex("vendor", "supplier", "vendor name", "supplier name")
+        val vendorIdx = columnIndex("vendor", "vendorname", "supplier", "suppliername")
 
         fun cell(record: List<String>, index: Int): String =
             if (index in record.indices) record[index].trim() else ""
@@ -53,8 +71,36 @@ object CsvPurchaseParser {
         }
     }
 
+    /**
+     * Picks the delimiter that splits the header line into the most known
+     * columns (field count breaks ties). Comma wins exact ties.
+     */
+    private fun detectDelimiter(text: String): Char {
+        val headerLine = text.lineSequence().firstOrNull { it.isNotBlank() } ?: return ','
+        var best = ','
+        var bestScore = -1
+        for (candidate in listOf(',', ';', '\t')) {
+            val fields = parseRecords(headerLine, candidate).firstOrNull() ?: emptyList()
+            val matched = fields.count { normalizeHeader(it) in KNOWN_HEADERS }
+            val score = matched * 100 + fields.size
+            if (score > bestScore) {
+                bestScore = score
+                best = candidate
+            }
+        }
+        return best
+    }
+
+    /**
+     * Squashes a header cell for matching: lowercases it, drops parenthetical
+     * notes such as "(pcs)", then removes every remaining non-alphanumeric
+     * character, so spaces, underscores and trailing punctuation cannot
+     * break the match ("Qty." -> "qty", "Product_Name" -> "productname").
+     */
     private fun normalizeHeader(raw: String): String =
-        raw.trim().trim('"').lowercase().replace(Regex("\\s+"), " ")
+        raw.trim().trim('"').lowercase()
+            .replace(Regex("\\([^)]*\\)"), " ")
+            .replace(Regex("[^a-z0-9]+"), "")
 
     private fun parseQuantity(raw: String): Int {
         val cleaned = raw.replace(",", "").trim()
@@ -74,7 +120,7 @@ object CsvPurchaseParser {
     }
 
     /** Splits CSV text into records of fields, honouring quoted fields. */
-    private fun parseRecords(text: String): List<List<String>> {
+    private fun parseRecords(text: String, delimiter: Char): List<List<String>> {
         val records = mutableListOf<List<String>>()
         var record = mutableListOf<String>()
         val field = StringBuilder()
@@ -108,7 +154,7 @@ object CsvPurchaseParser {
                     }
                 }
                 c == '"' -> inQuotes = true
-                c == ',' -> endField()
+                c == delimiter -> endField()
                 c == '\r' -> {
                     if (i + 1 < text.length && text[i + 1] == '\n') i++
                     endRecord()

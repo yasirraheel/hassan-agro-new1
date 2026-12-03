@@ -3045,10 +3045,14 @@ class AdminController extends Controller
 
         $this->purchaseImports->ensureTablesExist();
         $file = $request->file('csv_file');
-        $rows = $this->parsePurchaseCsv($file->getRealPath());
-        if ($rows === null) {
+        $parsed = $this->parsePurchaseCsv($file->getRealPath());
+        if (!$parsed['ok']) {
             return back()->with('error', 'Could not read the CSV file. Please upload a valid CSV with a header row.');
         }
+        if (!$parsed['headers_recognized']) {
+            return back()->with('error', 'The column headers in this CSV were not recognized, so no rows could be imported. Expected headers: Product Name, Pack Size, Brand, Company, Batch, Quantity, Value, Policy, Vendor. Please make sure the first row of the file uses these column names.');
+        }
+        $rows = $parsed['rows'];
         if (empty($rows)) {
             return back()->with('error', 'No data rows found in the CSV file.');
         }
@@ -3190,51 +3194,135 @@ class AdminController extends Controller
     }
 
     /**
-     * Parses a supplier CSV into normalized import rows. Header names are
-     * matched case-insensitively: Product Name, Pack Size, Brand, Company,
-     * Batch, Quantity, Value, Policy, Vendor.
-     *
-     * @return array<int, array<string, mixed>>|null null when the file cannot be read
+     * Canonical purchase-CSV columns, keyed by squashed header name (see
+     * normalizePurchaseCsvHeader): "Product Name", "ProductName" and
+     * "product_name" all squash to "productname".
      */
-    private function parsePurchaseCsv(string $path): ?array
+    private function purchaseCsvHeaderMap(): array
     {
-        $handle = @fopen($path, 'r');
-        if ($handle === false) {
-            return null;
-        }
-
-        $headerMap = [
-            'product name' => 'product_name',
+        return [
+            'productname' => 'product_name',
             'product' => 'product_name',
-            'name' => 'product_name',
-            'pack size' => 'pack_size',
+            'itemname' => 'product_name',
+            'item' => 'product_name',
             'packsize' => 'pack_size',
+            'pack' => 'pack_size',
+            'size' => 'pack_size',
+            'unitpacksize' => 'pack_size',
+            'unitsize' => 'pack_size',
             'brand' => 'brand',
             'company' => 'company',
             'batch' => 'batch_number',
-            'batch number' => 'batch_number',
-            'batch no' => 'batch_number',
-            'batch no.' => 'batch_number',
+            'batchnumber' => 'batch_number',
+            'batchno' => 'batch_number',
+            'batchlot' => 'batch_number',
+            'lot' => 'batch_number',
             'quantity' => 'quantity',
             'qty' => 'quantity',
             'value' => 'value',
             'amount' => 'value',
-            'total value' => 'value',
+            'totalvalue' => 'value',
+            'total' => 'value',
             'policy' => 'policy',
             'vendor' => 'vendor',
-            'vendor name' => 'vendor',
+            'vendorname' => 'vendor',
             'supplier' => 'vendor',
+            'suppliername' => 'vendor',
         ];
+    }
+
+    /**
+     * Normalizes a CSV header cell for matching: lowercases it, drops
+     * parenthetical notes such as "(pcs)" or "(Rs.)", then removes every
+     * remaining non-alphanumeric character so spaces, underscores and
+     * trailing punctuation cannot break the match ("Qty." -> "qty",
+     * "Product_Name" -> "productname").
+     */
+    private function normalizePurchaseCsvHeader(string $header): string
+    {
+        $h = strtolower(trim($header));
+        $h = preg_replace('/\([^)]*\)/', ' ', $h) ?? $h;
+        return preg_replace('/[^a-z0-9]+/', '', $h) ?? '';
+    }
+
+    /**
+     * Parses a supplier CSV into normalized import rows.
+     *
+     * The parser is deliberately forgiving about how spreadsheet tools save
+     * CSVs: UTF-16 files (LE/BE byte order marks) are converted to UTF-8, a
+     * UTF-8 BOM is stripped, the delimiter (comma, semicolon or tab) is
+     * auto-detected from the header line, and header names are matched on
+     * their squashed form (see normalizePurchaseCsvHeader).
+     *
+     * @return array{ok: bool, headers_recognized: bool, rows: array<int, array<string, mixed>>}
+     *         ok=false when the file cannot be read; headers_recognized=false
+     *         when no product column could be matched in the header row.
+     */
+    private function parsePurchaseCsv(string $path): array
+    {
+        $raw = @file_get_contents($path);
+        if ($raw === false) {
+            return ['ok' => false, 'headers_recognized' => false, 'rows' => []];
+        }
+
+        // Encoding: UTF-16 with a byte order mark -> UTF-8; strip a UTF-8 BOM.
+        if (str_starts_with($raw, "\xFF\xFE")) {
+            $raw = mb_convert_encoding(substr($raw, 2), 'UTF-8', 'UTF-16LE');
+        } elseif (str_starts_with($raw, "\xFE\xFF")) {
+            $raw = mb_convert_encoding(substr($raw, 2), 'UTF-8', 'UTF-16BE');
+        }
+        if (str_starts_with($raw, "\xEF\xBB\xBF")) {
+            $raw = substr($raw, 3);
+        }
+
+        $headerMap = $this->purchaseCsvHeaderMap();
+
+        // Delimiter auto-detection: score each candidate on the header line by
+        // how many known columns it produces (then by field count). This is
+        // what saves semicolon files exported by Excel in many locales, which
+        // a comma-only parse collapses into a single field per line.
+        $headerLine = '';
+        foreach (preg_split('/\r\n|\r|\n/', $raw) ?: [] as $candidateLine) {
+            if (trim($candidateLine) !== '') {
+                $headerLine = $candidateLine;
+                break;
+            }
+        }
+        $delimiter = ',';
+        $bestScore = -1;
+        foreach ([',', ';', "\t"] as $candidate) {
+            $fields = str_getcsv($headerLine, $candidate);
+            $matched = 0;
+            foreach ($fields as $field) {
+                if (isset($headerMap[$this->normalizePurchaseCsvHeader((string) $field)])) {
+                    $matched++;
+                }
+            }
+            $score = $matched * 100 + count($fields);
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $delimiter = $candidate;
+            }
+        }
+
+        $stream = fopen('php://temp', 'r+');
+        if ($stream === false) {
+            return ['ok' => false, 'headers_recognized' => false, 'rows' => []];
+        }
+        fwrite($stream, $raw);
+        rewind($stream);
 
         $rows = [];
         $columns = null;
-        while (($line = fgetcsv($handle)) !== false) {
+        while (($line = fgetcsv($stream, 0, $delimiter)) !== false) {
             if ($columns === null) {
+                if (count($line) === 1 && trim((string) ($line[0] ?? '')) === '') {
+                    continue; // skip leading blank lines before the header row
+                }
                 $columns = [];
                 foreach ($line as $idx => $header) {
-                    $key = strtolower(trim((string) $header));
-                    $key = preg_replace('/\s+/', ' ', $key);
-                    if (isset($headerMap[$key])) {
+                    $key = $this->normalizePurchaseCsvHeader((string) $header);
+                    if (isset($headerMap[$key]) && !in_array($headerMap[$key], $columns, true)) {
                         $columns[$idx] = $headerMap[$key];
                     }
                 }
@@ -3255,19 +3343,23 @@ class AdminController extends Controller
                 'vendor' => '',
             ];
             foreach ($columns as $idx => $field) {
-                $raw = trim((string) ($line[$idx] ?? ''));
+                $rawValue = trim((string) ($line[$idx] ?? ''));
                 if ($field === 'quantity') {
-                    $row['quantity'] = (int) round((float) str_replace([',', ' '], '', $raw));
+                    $row['quantity'] = (int) round((float) str_replace([',', ' '], '', $rawValue));
                 } elseif ($field === 'value') {
-                    $row['value'] = (float) str_replace([',', ' ', 'Rs.', 'Rs'], '', $raw);
+                    $row['value'] = (float) str_replace([',', ' ', 'Rs.', 'Rs'], '', $rawValue);
                 } else {
-                    $row[$field] = $raw;
+                    $row[$field] = $rawValue;
                 }
             }
             $rows[] = $row;
         }
-        fclose($handle);
+        fclose($stream);
 
-        return $rows;
+        return [
+            'ok' => true,
+            'headers_recognized' => $columns !== null && in_array('product_name', $columns, true),
+            'rows' => $rows,
+        ];
     }
 }

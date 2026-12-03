@@ -176,11 +176,25 @@ class HassanAgroRepository(
     suspend fun getPurchaseImportItemById(itemId: String): PurchaseImportItemEntity? =
         purchaseImportItemDao.getById(itemId)
 
+    /**
+     * Reads a picked CSV file as text, decoding by byte order mark: UTF-16LE
+     * and UTF-16BE files (a common Excel export) are converted, a UTF-8 BOM
+     * is skipped, and anything else is read as UTF-8.
+     */
     suspend fun readCsvTextFromUri(uri: Uri): String? =
         withContext(Dispatchers.IO) {
             try {
                 context.contentResolver.openInputStream(uri)?.use { input ->
-                    input.bufferedReader(Charsets.UTF_8).readText()
+                    val bytes = input.readBytes()
+                    when {
+                        bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() ->
+                            String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+                        bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() ->
+                            String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+                        bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte() ->
+                            String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+                        else -> String(bytes, Charsets.UTF_8)
+                    }
                 }
             } catch (_: Exception) {
                 null

@@ -578,6 +578,18 @@
         .dp-mon:hover { background: rgba(4, 231, 98, .18); }
         .dp-mon.today { box-shadow: inset 0 0 0 2px var(--primary); }
         .dp-mon.sel { background: #04e762; color: #053523; font-weight: 800; }
+
+        /* Custom file picker (Mizan system): the native file input stays in
+           its form, hidden, and still submits exactly as before; only the
+           styled button and the chosen file name are visible. */
+        .fp-native { display: none !important; }
+        .fp-wrap { display: flex; align-items: center; gap: 10px; max-width: 100%; }
+        .fp-btn { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 46px; background: var(--input-bg); border: 1.5px solid var(--input-border); border-radius: 11px; padding: 11px 16px; font: inherit; font-size: 14px; font-weight: 700; color: var(--text); cursor: pointer; transition: border-color .2s, box-shadow .2s; }
+        .fp-btn svg { color: var(--success); flex: none; }
+        .fp-btn:hover { border-color: var(--success); }
+        .fp-btn:focus { outline: none; border-color: #04e762; box-shadow: 0 0 0 3px rgba(4, 231, 98, .25); }
+        .fp-name { flex: 1; min-width: 0; font-size: 13.5px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .fp-name.empty { color: var(--muted); }
     </style>
 </head>
 <body>
@@ -813,7 +825,7 @@ document.addEventListener('submit', function (e) {
     var form = e.target;
     if (!form || !form.querySelectorAll) return;
     var bad = null;
-    form.querySelectorAll('.cs-native, .dp-native').forEach(function (ctl) {
+    form.querySelectorAll('.cs-native, .dp-native, .fp-native').forEach(function (ctl) {
         if (!bad && ctl.required && !ctl.value) bad = ctl;
     });
     if (bad) {
@@ -824,7 +836,7 @@ document.addEventListener('submit', function (e) {
 var __bmInvalidAt = 0;
 document.addEventListener('invalid', function (e) {
     var ctl = e.target;
-    if (!ctl || !ctl.classList || (!ctl.classList.contains('cs-native') && !ctl.classList.contains('dp-native'))) return;
+    if (!ctl || !ctl.classList || (!ctl.classList.contains('cs-native') && !ctl.classList.contains('dp-native') && !ctl.classList.contains('fp-native'))) return;
     e.preventDefault();
     var now = Date.now();
     if (now - __bmInvalidAt < 120) return;
@@ -832,8 +844,8 @@ document.addEventListener('invalid', function (e) {
     bmRevealControl(ctl);
 }, true);
 function bmRevealControl(ctl) {
-    var wrap = ctl.closest('.cs-wrap, .dp-wrap');
-    var btn = wrap ? wrap.querySelector('.cs-btn, .dp-btn') : null;
+    var wrap = ctl.closest('.cs-wrap, .dp-wrap, .fp-wrap');
+    var btn = wrap ? wrap.querySelector('.cs-btn, .dp-btn, .fp-btn') : null;
     if (wrap) wrap.scrollIntoView({ block: 'center' });
     if (btn) { btn.focus(); btn.click(); }
 }
@@ -1138,6 +1150,59 @@ function bmRevealControl(ctl) {
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closePanel(); });
   window.addEventListener('resize', closePanel);
+})();
+</script>
+<script>
+/* Custom file picker (Mizan system), shared by every admin view. The native
+   file input stays in its form, hidden, and still submits exactly as before;
+   the script only drives the visible button and file name label. Without
+   JavaScript the input is never hidden and the form works natively. */
+(function () {
+  function enhance(input) {
+    if (input.dataset.fpDone || input.closest('template')) return;
+    input.dataset.fpDone = '1';
+    var wrap = document.createElement('div');
+    wrap.className = 'fp-wrap';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'fp-btn';
+    btn.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7 9m5-5l5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg><span>Choose File</span>';
+    var name = document.createElement('span');
+    name.className = 'fp-name empty';
+    function sync() {
+      var files = input.files, txt = '';
+      if (files && files.length === 1) txt = files[0].name;
+      else if (files && files.length > 1) txt = files.length + ' files selected';
+      name.textContent = txt || 'No file chosen';
+      name.title = txt || '';
+      name.classList.toggle('empty', !txt);
+    }
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    wrap.appendChild(btn);
+    wrap.appendChild(name);
+    input.classList.add('fp-native');
+    sync();
+    window.__bmSyncFns.push(sync);
+    input.addEventListener('change', sync);
+    btn.addEventListener('click', function (e) { e.preventDefault(); input.click(); });
+  }
+  function scan(root) {
+    (root || document).querySelectorAll('input[type="file"]').forEach(enhance);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { scan(); });
+  else scan();
+  new MutationObserver(function (muts) {
+    muts.forEach(function (m) {
+      m.addedNodes.forEach(function (n) {
+        if (n.nodeType !== 1) return;
+        if (n.tagName === 'INPUT' && n.type === 'file') enhance(n);
+        if (n.querySelectorAll) n.querySelectorAll('input[type="file"]').forEach(enhance);
+      });
+    });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  /* A form reset clears the picked file natively; re-sync the labels. */
+  document.addEventListener('reset', function () { setTimeout(bmSyncControls, 0); });
 })();
 </script>
 @stack('scripts')
