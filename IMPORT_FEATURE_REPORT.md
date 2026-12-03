@@ -349,3 +349,41 @@ Verification: static audit only (no Android SDK here). Brace/paren/bracket balan
 ### What Asif must do (round 5)
 1. Rebuild the Android app in Android Studio. No backend change and no migration in this round.
 2. Retest: on the Vendors tab, a vendor with no entries shows "No ledger entries yet" with the small clock icon, and the card's bottom row shows four proper buttons: Add Funds, Ledger, Edit, Delete. The same button style now appears on product, customer and import item cards.
+
+## Round 6 (2026-12-03): panel product form at full parity with the app, Purchase Imports module eliminated
+
+Two binding instructions from Asif: (1) the panel Add/Edit Product form must be SAME-TO-SAME with the app product editor (all fields, same behavior); (2) the separate Purchase Imports module is eliminated as a management surface - only ONE Add Product module exists; CSV import stays as an upload action only, and drafts are managed only in the Products list.
+
+### Gap list found (app field missing or different in the panel)
+- Vendor picker entirely missing (products.vendor_id/vendor_name existed since migration 2026_01_09 and sync already carried them).
+- Vendor settlement (NONE / VENDOR_ACCOUNT / DIRECT_PAYMENT) and purchase proof upload missing.
+- Category was free text; the app uses the business's category list.
+- Batch/expiry always shown with static labels; the app shows them only when the business tracks batch/expiry, with the business's own labels. Pack size label was static too.
+- Stock Purchase accounting box was create-only with 4 hardcoded payment methods; the app uses the business payment methods, shows it on edit too (added quantity only), and defaults the record-expense checkbox off on edit.
+- Margin mode/value not editable in the panel (business rules only, no Landed Cost / Base Floor display); tier labels static; no Auto/Custom tier hints.
+- updateProduct had no suggestion fill and required retail_price; storeProduct filled blank tiers independently (no fallback chain); expense payee was brand only (app: vendor name else brand).
+- No new DB columns were needed: margin mode/value are form-session state in the app too; proof lands on the existing expenses.proof_image_path / vendor_transactions.proof_path columns. No migration in this round.
+
+### What was added (panel)
+- products.blade.php rebuilt to app parity in app field order, using only the panel's existing Mizan custom controls (custom dropdowns, calendar picker, custom file picker; verified no native select is visible in the modal): Business, Product Name, Brand / Company, pack size (dynamic label), Company, Policy (internal-only hint), Supplier / Vendor select with per-business vendors and live balances plus quick-add vendor (new POST /products/quick-vendor endpoint), Category select rebuilt per business, Barcode / SKU, batch (conditional, dynamic label), expiry (conditional, calendar), Stock Qty, Low Stock Alert, Purchase / Cost Price, Stock Purchase Capital box (added-qty logic on create AND edit, business payment methods, checkbox defaults create on / edit off), Vendor Settlement box (current balance, three settlement modes, projected balance, proof upload), Smart Cost & Margin Calculator (editable margin mode + value initialized from the business pricing rules, Recalculate, Landed Cost / Base Floor line, Settings Steps hint), four tier price inputs with dynamic business labels and Auto (+step%) / Custom hints, app fallback chain on save (mrp -> retail -> wholesaler -> distributor).
+- AdminController: storeProduct/updateProduct rewritten on shared helpers (productFormTierPrices, productFormExpiryMs, productFormVendor, recordProductPurchaseAccounting mirroring the app's settlement posting exactly, quickStoreVendor). Draft products still complete through the unchanged Round 4 finalizeDraftProduct path.
+- Calculator parity proof (identical PHP, JS and hand-computed app formula): cost 1000, margin PERCENT 5, steps 0/5/12/20 -> Landed 1000, Base Floor 1050, Distributor 1050.00, Wholesaler 1102.50, Retail 1176.00, MRP 1260.00. FLAT override and odd-value cases (855 at 7.5%) also match exactly.
+- Bug found and fixed during verification: the imports-method cleanup had also removed the CSV parser helpers purchaseCsvHeaderMap() / normalizePurchaseCsvHeader() that the kept parsePurchaseCsv calls; both are restored, mirroring the app CsvPurchaseParser alias table exactly (comma, semicolon and loose-header files all parse; sample invoice parses to the same 8 rows).
+- Bug found and fixed during verification: editing a draft (no stored expiry) blanked the expiry field and the save then failed validation for expiry-tracking businesses; the form now defaults to today + 1 year, exactly like the app editor.
+
+### Purchase Imports module: removed vs kept
+Removed: the panel sidebar link, imports.blade.php and import_show.blade.php, all imports list/detail/item/approve routes and controller methods, the app IMPORTS sub-tab and PurchaseImportsSection.kt, the app ViewModel import-management wrappers. The Import CSV button (panel Products page and app Inventory) is now upload-only: panel opens a small upload modal (custom file picker), the app opens the system picker; both end with a confirmation that the drafts are in the Products list.
+Kept: purchase_imports / purchase_import_items tables, PurchaseImportService, the CSV parser (both sides), the upload endpoints, the finalize/posting path, sync of both tables, and draft-delete voiding its import line. Upload still groups by vendor.
+One deliberate behavior change: every import line now materializes a draft product, including a line matching an existing ACTIVE product (before, matched lines got no draft). With the Imports screens gone, a matched line would otherwise have no completion path. On completion, such a draft MERGES into the matched product (restock by the draft's stock figure, cost/vendor/blank fields filled, draft row soft-deleted, line repointed to the matched product) so no duplicate active product ever appears. The app repository mirrors the same merge.
+
+### Verification
+- Backend rig (isolated copy, SQLite): 25/25 checks - calculator parity (3 cases + fallback chain), merge-on-completion (restock 5 -> 25, draft removed, expense 18,720 and payable -18,720 posted exactly once, re-finalize posts nothing), normal draft activation, VENDOR_ACCOUNT and DIRECT_PAYMENT settlement postings from the form accounting helper, zero-added-qty posts nothing.
+- Playwright against the locally served rig panel: 47/47 checks at 1366px and 390px - no horizontal overflow, all parity fields present, custom vendor dropdown lists the business vendor, calendar opens, JS calculator outputs the parity numbers, draft edit pre-fills all CSV values, CSV upload through the modal lands drafts in the Products list, sidebar has no Purchase Imports link.
+- End-to-end: saving the Safner draft through the real panel form activated it (stock 24) with exactly one expense of 20,520 and one vendor transaction of -20,520, and the import line APPROVED.
+- php -l clean on all changed PHP; Kotlin brace/paren/bracket balance 0 on all edited files (static audit only, no Android SDK here; Asif's Android Studio build is the runtime check).
+- Known pre-existing rig notes (not regressions): test_pull.php has one stale expectation written before the Round 4 full-return sync fix; test_poison.php needs a pre-seeded app user from an older rig database.
+
+### What Asif must do (round 6)
+1. Pull, deploy the backend (deploy script). NO new migration this round.
+2. Rebuild the Android app in Android Studio.
+3. Retest: panel Add/Edit Product shows every field the app form has; there is no Purchase Imports page or Imports tab anymore; Import CSV only uploads, and the drafts appear in Products with a Draft badge, completed by opening and saving the product form.

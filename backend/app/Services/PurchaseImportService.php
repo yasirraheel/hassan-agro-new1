@@ -8,17 +8,23 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
- * CSV Purchase Imports (Draft -> Approve flow).
+ * CSV Purchase Imports (upload -> draft products -> form completion).
  *
  * A CSV import never touches expenses or vendor balances directly.
  * It lands as a DRAFT purchase_imports record with purchase_import_items,
  * and every line also materializes as a DRAFT product (products.is_draft)
  * inside the Products list, carrying the CSV values, so the admin can
- * complete it through the normal Add/Edit Product form. A draft product is
- * not sellable and its stock is not available until the line is completed.
- * Only when an item is APPROVED (from the Imports view, or by saving its
- * draft product in the product form via finalizeDraftProduct) does it:
- *   - create the product (or add stock to the matching product + batch),
+ * complete it through the normal Add/Edit Product form. There is no
+ * separate imports management module: the upload is the only import
+ * screen, and drafts are managed only in the Products list. A draft
+ * product is not sellable and its stock is not available until the line
+ * is completed. Only when an item is COMPLETED (by saving its draft
+ * product in the product form via finalizeDraftProduct, which runs the
+ * shared approveItem path) does it:
+ *   - activate the draft product (or, when an ACTIVE product already
+ *     matches on name + pack size + batch, merge into it: the matched
+ *     product is restocked and the draft row is removed, so a duplicate
+ *     active product never appears),
  *   - log a "Stock Purchase" expense (settled via Vendor Account),
  *   - post a STOCK_PURCHASE vendor ledger entry with signed_amount = -value
  *     (negative balance = payable due to the vendor, per VendorLedgerService).
@@ -61,8 +67,8 @@ class PurchaseImportService
                 }
                 if (!Schema::hasColumn('products', 'is_draft')) {
                     // Draft products: imported lines live in the Products list
-                    // as drafts until completed through the product form or
-                    // approved from the Imports view. Drafts are not sellable.
+                    // as drafts until completed through the product form.
+                    // Drafts are not sellable.
                     $table->boolean('is_draft')->default(false);
                 }
             });
@@ -356,12 +362,15 @@ class PurchaseImportService
      * The draft carries the CSV values (name, pack size, brand, company,
      * batch, quantity as its stock figure, cost per unit as purchase price)
      * and is flagged is_draft: it is NOT sellable and its stock only becomes
-     * available when the line is completed (product form save or Imports
-     * approval), which is also when the money is posted, exactly once.
+     * available when the line is completed (product form save), which is
+     * also when the money is posted, exactly once.
      *
-     * If an ACTIVE product already matches (the approval match rule), no
-     * draft is created and '' is returned: approval restocks that product
-     * exactly as it always did, and the line shows in the Imports view only.
+     * A draft is created for EVERY line, including a line that matches an
+     * existing ACTIVE product (the approval match rule): since the imports
+     * module was removed, the Products list is the only place a line can
+     * be reviewed and completed. On completion such a draft merges into
+     * the matched product (restock + draft row removed, see approveItem),
+     * so no duplicate active product ever appears.
      *
      * @param array<string, mixed> $itemRow
      */
@@ -371,17 +380,6 @@ class PurchaseImportService
             return '';
         }
         $businessId = (string) $itemRow['business_id'];
-        $active = $this->findProductMatch(
-            $businessId,
-            (string) $itemRow['product_name'],
-            (string) $itemRow['pack_size'],
-            (string) $itemRow['batch_number'],
-            true
-        );
-        if ($active) {
-            return '';
-        }
-
         $qty = (int) $itemRow['quantity'];
         $cost = self::costPerUnit($qty, (float) $itemRow['value']);
         $productId = (string) Str::uuid();
@@ -506,9 +504,8 @@ class PurchaseImportService
      * Completion entry point used when a draft product is saved through the
      * normal Add/Edit Product form: approving its linked pending line is
      * what flips the product active and posts the money, exactly once (the
-     * approval path and its vendor-transaction reference guard are shared
-     * with the Imports view's Approve action, so the two entry points can
-     * never double-post).
+     * line must be PENDING to approve, and the vendor transaction is
+     * guarded by its reference id, so a second completion posts nothing).
      *
      * @return array{ok: bool, message: string}
      */
@@ -813,13 +810,17 @@ class PurchaseImportService
 
             // 1) Product resolution.
             // A line linked to a DRAFT product (materialized at import time)
-            // activates THAT product: its stock figure already carries the
-            // line quantity (or the admin's edit from the product form), so
-            // stock is NOT added again here. This is the single posting path
-            // shared by the Imports Approve action and by saving the draft
-            // in the Add/Edit Product form (finalizeDraftProduct), and the
-            // line-status check above plus the vendor-transaction reference
-            // guard below make a second posting impossible.
+            // completes through THAT draft: its stock figure already carries
+            // the line quantity (or the admin's edit from the product form),
+            // so stock is NOT added again here. This is the single posting
+            // path, reached by saving the draft in the Add/Edit Product form
+            // (finalizeDraftProduct), and the line-status check above plus
+            // the vendor-transaction reference guard below make a second
+            // posting impossible.
+            // Exception: when an ACTIVE product already matches the line
+            // (name + pack size + batch), the draft MERGES into it instead
+            // of activating as a duplicate: the matched product is restocked
+            // by the draft's stock figure and the draft row is removed.
             $linkedDraft = null;
             if ((string) ($item->product_id ?? '') !== '' && Schema::hasColumn('products', 'is_draft')) {
                 $candidate = DB::table('products')->where('id', (string) $item->product_id)->where('is_deleted', false)->first();
@@ -829,27 +830,91 @@ class PurchaseImportService
             }
 
             if ($linkedDraft) {
-                $productId = (string) $linkedDraft->id;
-                DB::table('products')->where('id', $productId)->update([
-                    'is_draft' => false,
-                    'performed_by_id' => (string) ($actor['id'] ?? ''),
-                    'performed_by_name' => (string) ($actor['name'] ?? 'Admin'),
-                    'updated_at_ms' => $now,
-                    'server_modified_at_ms' => $now,
-                ]);
-                $afterProduct = DB::table('products')->where('id', $productId)->first();
-                $this->audit->record(
-                    $actor,
-                    'UPDATE',
-                    'product',
-                    $productId,
-                    (string) $item->product_name,
-                    $businessId,
-                    null,
-                    $linkedDraft,
-                    $afterProduct,
-                    "Activated draft product '{$item->product_name}' from import (stock of {$linkedDraft->stock_qty} units now available)"
-                );
+                $activeMatch = $this->findProductMatch($businessId, (string) $item->product_name, (string) $item->pack_size, (string) $item->batch_number, true);
+                if ($activeMatch) {
+                    $addedQty = (int) $linkedDraft->stock_qty;
+                    $mergeUpdate = [
+                        'stock_qty' => (int) $activeMatch->stock_qty + $addedQty,
+                        'performed_by_id' => (string) ($actor['id'] ?? ''),
+                        'performed_by_name' => (string) ($actor['name'] ?? 'Admin'),
+                        'updated_at_ms' => $now,
+                        'server_modified_at_ms' => $now,
+                    ];
+                    if ((float) ($linkedDraft->purchase_price ?? 0) > 0) {
+                        $mergeUpdate['purchase_price'] = (float) $linkedDraft->purchase_price;
+                    }
+                    if ($vendorId !== '') {
+                        $mergeUpdate['vendor_id'] = $vendorId;
+                        $mergeUpdate['vendor_name'] = $vendorName;
+                    }
+                    if (trim((string) ($activeMatch->brand ?? '')) === '' && trim((string) $item->brand) !== '') {
+                        $mergeUpdate['brand'] = (string) $item->brand;
+                    }
+                    if (Schema::hasColumn('products', 'company') && trim((string) ($activeMatch->company ?? '')) === '' && trim((string) $item->company) !== '') {
+                        $mergeUpdate['company'] = (string) $item->company;
+                    }
+                    if (Schema::hasColumn('products', 'policy') && trim((string) ($activeMatch->policy ?? '')) === '' && trim((string) $item->policy) !== '') {
+                        $mergeUpdate['policy'] = (string) $item->policy;
+                    }
+                    DB::table('products')->where('id', $activeMatch->id)->update($mergeUpdate);
+                    $productId = (string) $activeMatch->id;
+                    $afterProduct = DB::table('products')->where('id', $productId)->first();
+                    $this->audit->record(
+                        $actor,
+                        'STOCK_ADJUST',
+                        'product',
+                        $productId,
+                        (string) $item->product_name,
+                        $businessId,
+                        null,
+                        $activeMatch,
+                        $afterProduct,
+                        "Completed import draft merged into existing product '{$item->product_name}': {$activeMatch->stock_qty} -> " . ((int) $activeMatch->stock_qty + $addedQty)
+                    );
+                    // The staging draft row goes away; the line's product_id
+                    // is repointed to the matched product at step 4 below.
+                    DB::table('products')->where('id', $linkedDraft->id)->update([
+                        'is_deleted' => true,
+                        'performed_by_id' => (string) ($actor['id'] ?? ''),
+                        'performed_by_name' => (string) ($actor['name'] ?? 'Admin'),
+                        'updated_at_ms' => $now,
+                        'server_modified_at_ms' => $now,
+                    ]);
+                    $this->audit->record(
+                        $actor,
+                        'DELETE',
+                        'product',
+                        (string) $linkedDraft->id,
+                        (string) $item->product_name,
+                        $businessId,
+                        null,
+                        $linkedDraft,
+                        null,
+                        "Draft product '{$item->product_name}' merged into existing product on import completion (no duplicate created)"
+                    );
+                } else {
+                    $productId = (string) $linkedDraft->id;
+                    DB::table('products')->where('id', $productId)->update([
+                        'is_draft' => false,
+                        'performed_by_id' => (string) ($actor['id'] ?? ''),
+                        'performed_by_name' => (string) ($actor['name'] ?? 'Admin'),
+                        'updated_at_ms' => $now,
+                        'server_modified_at_ms' => $now,
+                    ]);
+                    $afterProduct = DB::table('products')->where('id', $productId)->first();
+                    $this->audit->record(
+                        $actor,
+                        'UPDATE',
+                        'product',
+                        $productId,
+                        (string) $item->product_name,
+                        $businessId,
+                        null,
+                        $linkedDraft,
+                        $afterProduct,
+                        "Activated draft product '{$item->product_name}' from import (stock of {$linkedDraft->stock_qty} units now available)"
+                    );
+                }
             } else {
             // No linked draft: match an ACTIVE product on name + pack size +
             // batch in this business (drafts of other lines are excluded),

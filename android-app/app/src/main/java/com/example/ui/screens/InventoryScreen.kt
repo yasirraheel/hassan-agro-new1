@@ -69,8 +69,6 @@ import com.example.data.local.ExpiryStatus
 import com.example.data.local.PaymentMethod
 import com.example.data.local.PricingTier
 import com.example.data.local.ProductEntity
-import com.example.data.local.PurchaseImportEntity
-import com.example.data.local.PurchaseImportItemEntity
 import com.example.data.local.StockReturnEntity
 import com.example.data.local.StockReturnSettlementMode
 import com.example.data.local.StockReturnStatus
@@ -97,8 +95,7 @@ import java.util.concurrent.TimeUnit
 enum class InventorySubTab(val label: String) {
     PRODUCTS("Products"),
     VENDORS("Vendors"),
-    RETURNS("Returns"),
-    IMPORTS("Imports")
+    RETURNS("Returns")
 }
 
 @Composable
@@ -108,8 +105,6 @@ fun InventoryScreen(
     vendors: List<VendorEntity>,
     vendorTransactions: List<VendorTransactionEntity>,
     stockReturns: List<StockReturnEntity>,
-    purchaseImports: List<PurchaseImportEntity> = emptyList(),
-    purchaseImportItems: List<PurchaseImportItemEntity> = emptyList(),
     activeFilter: InventoryFilter,
     onFilterChange: (InventoryFilter) -> Unit,
     onRequestScan: () -> Unit,
@@ -126,11 +121,6 @@ fun InventoryScreen(
     onApproveStockReturn: (String, StockReturnSettlementMode, String, String, String?) -> Unit,
     onRejectStockReturn: (String, String) -> Unit,
     onImportCsvFile: (Uri) -> Unit = {},
-    onApprovePurchaseImportItem: (String) -> Unit = {},
-    onApproveAllPurchaseImportItems: (String) -> Unit = {},
-    onSavePurchaseImportItem: (String, PurchaseImportItemEntity?) -> Unit = { _, _ -> },
-    onDeletePurchaseImportItem: (String) -> Unit = {},
-    onDeletePurchaseImport: (String) -> Unit = {},
     onSaveProofImage: suspend (String, Uri) -> String?,
     requestedSubTab: InventorySubTab? = null,
     onConsumeRequestedSubTab: () -> Unit = {},
@@ -155,14 +145,6 @@ fun InventoryScreen(
 
     val pendingReturnCount = remember(stockReturns) {
         stockReturns.count { it.status.equals(StockReturnStatus.PENDING.name, ignoreCase = true) }
-    }
-
-    val pendingImportDraftCount = remember(purchaseImports, purchaseImportItems) {
-        val importIdsWithPending = purchaseImportItems
-            .filter { it.status.equals("PENDING", ignoreCase = true) }
-            .map { it.importId }
-            .toSet()
-        purchaseImports.count { it.id in importIdsWithPending }
     }
 
     val csvPickerLauncher = rememberLauncherForActivityResult(
@@ -213,15 +195,17 @@ fun InventoryScreen(
                 .fillMaxSize()
                 .widthIn(max = 760.dp)
         ) {
-            // Top Sub-Tab Switcher: Products | Vendors | Returns | Imports.
+            // Top Sub-Tab Switcher: Products | Vendors | Returns.
             // Every pill must read as a pill in BOTH states: selected is the
             // filled primary pill; unselected pills sit on the solid surface
             // color with a defined border (the old translucent surfaceVariant
             // fill was nearly invisible on the page background and the pills
             // read as floating text). Labels are the plain tab names so all
-            // four fit fully without truncation; pending work on Returns /
-            // Imports is signalled by the warning fill + border, and the
-            // counts themselves are visible inside those tabs.
+            // three fit fully without truncation; pending work on Returns is
+            // signalled by the warning fill + border, and the counts
+            // themselves are visible inside that tab. (There is no Imports
+            // tab: CSV import is an upload action only, and the drafts it
+            // creates are managed in the Products list.)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -230,13 +214,11 @@ fun InventoryScreen(
             ) {
                 InventorySubTab.entries.forEach { tab ->
                     val selected = activeSubTab == tab
-                    val hasPending = (tab == InventorySubTab.RETURNS && pendingReturnCount > 0) ||
-                        (tab == InventorySubTab.IMPORTS && pendingImportDraftCount > 0)
+                    val hasPending = (tab == InventorySubTab.RETURNS && pendingReturnCount > 0)
                     val label = when (tab) {
                         InventorySubTab.PRODUCTS -> "Products"
                         InventorySubTab.VENDORS -> "Vendors"
                         InventorySubTab.RETURNS -> "Returns"
-                        InventorySubTab.IMPORTS -> "Imports"
                     }
                     Surface(
                         modifier = Modifier
@@ -312,7 +294,9 @@ fun InventoryScreen(
                         }
                     }
 
-                    // Shortcut to the CSV purchase import (switches to the Imports tab)
+                    // CSV purchase import: an upload action only. The file
+                    // picker opens directly; the drafts it creates appear
+                    // in this Products list with a Draft badge.
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -320,7 +304,7 @@ fun InventoryScreen(
                         horizontalArrangement = Arrangement.End
                     ) {
                         OutlinedButton(
-                            onClick = { activeSubTab = InventorySubTab.IMPORTS },
+                            onClick = launchCsvPicker,
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                             shape = MaterialTheme.shapes.medium,
                             modifier = Modifier
@@ -427,20 +411,6 @@ fun InventoryScreen(
                     )
                 }
 
-                InventorySubTab.IMPORTS -> {
-                    PurchaseImportsTabContent(
-                        activeBusiness = activeBusiness,
-                        imports = purchaseImports,
-                        items = purchaseImportItems,
-                        onImportCsvClick = launchCsvPicker,
-                        onApproveItem = onApprovePurchaseImportItem,
-                        onApproveAll = onApproveAllPurchaseImportItems,
-                        onSaveItem = onSavePurchaseImportItem,
-                        onDeleteItem = onDeletePurchaseImportItem,
-                        onDeleteImport = onDeletePurchaseImport
-                    )
-                }
-
                 InventorySubTab.RETURNS -> {
                     StockReturnsTabContent(
                         activeBusiness = activeBusiness,
@@ -466,7 +436,6 @@ fun InventoryScreen(
                     InventorySubTab.PRODUCTS -> showAddProductSheet = true
                     InventorySubTab.VENDORS -> triggerAddVendor = true
                     InventorySubTab.RETURNS -> triggerAddReturn = true
-                    InventorySubTab.IMPORTS -> launchCsvPicker()
                 }
             },
             containerColor = MaterialTheme.colorScheme.primary,

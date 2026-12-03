@@ -231,8 +231,6 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
     val vendors by viewModel.vendors.collectAsStateWithLifecycle()
     val vendorTransactions by viewModel.vendorTransactions.collectAsStateWithLifecycle()
     val stockReturns by viewModel.stockReturns.collectAsStateWithLifecycle()
-    val purchaseImports by viewModel.purchaseImports.collectAsStateWithLifecycle()
-    val purchaseImportItems by viewModel.purchaseImportItems.collectAsStateWithLifecycle()
     val allProducts by viewModel.allProducts.collectAsStateWithLifecycle()
     val allInvoices by viewModel.allInvoices.collectAsStateWithLifecycle()
     val allExpenses by viewModel.allExpenses.collectAsStateWithLifecycle()
@@ -758,8 +756,6 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                 vendors = vendors,
                                 vendorTransactions = vendorTransactions,
                                 stockReturns = stockReturns,
-                                purchaseImports = purchaseImports,
-                                purchaseImportItems = purchaseImportItems,
                                 activeFilter = inventoryFilter,
                                 onFilterChange = viewModel::setInventoryFilter,
                                 onRequestScan = { activeScanTarget = ScanTarget.STOCK_IN },
@@ -779,11 +775,6 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                 onApproveStockReturn = viewModel::approveStockReturn,
                                 onRejectStockReturn = viewModel::rejectStockReturn,
                                 onImportCsvFile = viewModel::importPurchaseCsv,
-                                onApprovePurchaseImportItem = viewModel::approvePurchaseImportItem,
-                                onApproveAllPurchaseImportItems = viewModel::approveAllPurchaseImportItems,
-                                onSavePurchaseImportItem = viewModel::savePurchaseImportItem,
-                                onDeletePurchaseImportItem = viewModel::deletePurchaseImportItem,
-                                onDeletePurchaseImport = viewModel::deletePurchaseImport,
                                 onSaveProofImage = { prefix, uri -> viewModel.saveProofImage(prefix, uri) },
                                 requestedSubTab = requestedInventorySubTab,
                                 onConsumeRequestedSubTab = { requestedInventorySubTab = null }

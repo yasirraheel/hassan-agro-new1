@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -519,7 +520,7 @@ class AdminController extends Controller
         ]);
     }
 
-    private function computeSuggestedTiersForBusiness(string $businessId, float $purchasePrice): array
+    private function computeSuggestedTiersForBusiness(string $businessId, float $purchasePrice, ?string $marginMode = null, ?float $marginValue = null): array
     {
         $cost = max(0.0, $purchasePrice);
         $rules = [
@@ -539,6 +540,16 @@ class AdminController extends Controller
                 $rules = array_merge($rules, $decoded);
             }
         }
+        // The product form's Smart Cost & Margin Calculator lets the admin
+        // override the margin mode/value for this save, exactly like the
+        // app product editor (the override is a form-session value only;
+        // it is never stored on the product or the business).
+        if ($marginMode !== null && $marginMode !== '') {
+            $rules['ownerMarginMode'] = strtoupper($marginMode);
+        }
+        if ($marginValue !== null) {
+            $rules['ownerMarginValue'] = $marginValue;
+        }
         $mode = strtoupper((string) ($rules['ownerMarginMode'] ?? 'PERCENT'));
         $marginVal = max(0.0, (float) ($rules['ownerMarginValue'] ?? 5.0));
         $baseFloor = $mode === 'FLAT'
@@ -551,6 +562,296 @@ class AdminController extends Controller
             'retail' => round($baseFloor * (1.0 + max(0.0, (float) ($rules['retailStep'] ?? 12.0)) / 100.0), 2),
             'mrp' => round($baseFloor * (1.0 + max(0.0, (float) ($rules['mrpStep'] ?? 20.0)) / 100.0), 2),
         ];
+    }
+
+    /**
+     * Tier price resolution with the app product editor's exact fallback
+     * chain: each tier takes the typed value first, then the calculator
+     * suggestion, then the next tier in the chain (retail falls back to
+     * MRP, wholesaler to retail, distributor to wholesaler).
+     *
+     * @param array<string, mixed> $data
+     * @return array{mrp: float, distributor: float, wholesaler: float, retail: float}
+     */
+    private function productFormTierPrices(array $data, float $purchasePrice): array
+    {
+        $suggested = $purchasePrice > 0
+            ? $this->computeSuggestedTiersForBusiness(
+                (string) $data['business_id'],
+                $purchasePrice,
+                isset($data['margin_mode']) ? (string) $data['margin_mode'] : null,
+                isset($data['margin_value']) && $data['margin_value'] !== null && $data['margin_value'] !== ''
+                    ? (float) $data['margin_value']
+                    : null
+            )
+            : ['distributor' => 0.0, 'wholesaler' => 0.0, 'retail' => 0.0, 'mrp' => 0.0];
+
+        $mrp = (float) ($data['mrp_price'] ?? 0);
+        if ($mrp <= 0) {
+            $mrp = $purchasePrice > 0 ? (float) $suggested['mrp'] : 0.0;
+        }
+        $retail = (float) ($data['retail_price'] ?? 0);
+        if ($retail <= 0) {
+            $retail = ($purchasePrice > 0 && (float) $suggested['retail'] > 0) ? (float) $suggested['retail'] : $mrp;
+        }
+        $whls = (float) ($data['wholesaler_price'] ?? 0);
+        if ($whls <= 0) {
+            $whls = ($purchasePrice > 0 && (float) $suggested['wholesaler'] > 0) ? (float) $suggested['wholesaler'] : $retail;
+        }
+        $dist = (float) ($data['distributor_price'] ?? 0);
+        if ($dist <= 0) {
+            $dist = ($purchasePrice > 0 && (float) $suggested['distributor'] > 0) ? (float) $suggested['distributor'] : $whls;
+        }
+
+        return ['mrp' => $mrp, 'distributor' => $dist, 'wholesaler' => $whls, 'retail' => $retail];
+    }
+
+    /**
+     * Expiry handling with app parity: the expiry field only exists when
+     * the business tracks expiry. When it does, a date is required; when
+     * it does not, the stored value is kept (edit) or defaults to one year
+     * out (create), exactly like the app editor's hidden default.
+     *
+     * @param array<string, mixed> $data
+     */
+    private function productFormExpiryMs(array $data, ?object $oldProduct): int
+    {
+        $biz = DB::table('businesses')->where('id', (string) $data['business_id'])->first();
+        $trackExpiry = $biz ? (bool) ($biz->track_expiry ?? false) : false;
+        $raw = trim((string) ($data['expiry_date'] ?? ''));
+        if ($raw === '') {
+            if ($trackExpiry) {
+                throw ValidationException::withMessages([
+                    'expiry_date' => 'Expiry date is required for this business.',
+                ]);
+            }
+            if ($oldProduct && (int) ($oldProduct->expiry_date_millis ?? 0) > 0) {
+                return (int) $oldProduct->expiry_date_millis;
+            }
+            return Carbon::now()->addYear()->endOfDay()->getTimestampMs();
+        }
+        return Carbon::parse($raw)->endOfDay()->getTimestampMs();
+    }
+
+    /**
+     * Resolves the product form's vendor picker value to a vendor of the
+     * same business. Unknown or foreign ids are dropped, like the app
+     * picker which can only select the active business's vendors.
+     *
+     * @param array<string, mixed> $data
+     * @return array{0: string, 1: string} [vendorId, vendorName]
+     */
+    private function productFormVendor(array $data): array
+    {
+        $vendorId = trim((string) ($data['vendor_id'] ?? ''));
+        if ($vendorId === '') {
+            return ['', ''];
+        }
+        $vendor = DB::table('vendors')
+            ->where('id', $vendorId)
+            ->where('business_id', (string) $data['business_id'])
+            ->where('is_deleted', false)
+            ->first();
+        if (!$vendor) {
+            return ['', ''];
+        }
+        return [(string) $vendor->id, (string) $vendor->name];
+    }
+
+    /**
+     * Stock purchase accounting for the product form (create and edit),
+     * mirroring the app editor's save path (AppViewModel.saveProduct +
+     * HassanAgroRepository.recordVendorStockPurchase):
+     * - Only the ADDED quantity (new minus previous stock) is accounted.
+     * - A linked vendor with a settlement mode posts the STOCK_PURCHASE
+     *   vendor transaction (signed -total). DIRECT_PAYMENT also posts the
+     *   matching VENDOR_PAYMENT (+total) so the net balance is unchanged;
+     *   VENDOR_ACCOUNT leaves the payable standing.
+     * - The Stock Purchase expense is logged only when the form's "Log as
+     *   Stock Purchase spend" box is checked; its payment method becomes
+     *   "Vendor Account" under vendor-account settlement, and its payee is
+     *   the vendor name (falling back to the brand), as in the app.
+     *
+     * @param array<string, mixed> $data
+     * @return string Extra success-message fragment ('' when nothing posted).
+     */
+    private function recordProductPurchaseAccounting(
+        Request $request,
+        array $data,
+        object $product,
+        int $addedQty,
+        string $vendorId,
+        string $vendorName,
+        ?string $proofPath,
+        bool $isRestock
+    ): string {
+        $unitCost = (float) ($data['purchase_price'] ?? 0);
+        $total = round(max(0, $addedQty) * max(0.0, $unitCost), 2);
+        if ($addedQty <= 0 || $total <= 0) {
+            return '';
+        }
+
+        $now = $this->rbac->nowMs();
+        $adminId = $this->currentAdminId($request);
+        $adminName = $this->currentAdminName($request);
+        $actor = $this->audit->actorFromAdminSession($request);
+        $businessId = (string) $product->business_id;
+        $productName = (string) $product->name;
+        $payMethod = trim((string) $request->input('purchase_payment_method', 'Cash')) ?: 'Cash';
+
+        $settlement = strtoupper(trim((string) ($data['vendor_settlement_mode'] ?? '')));
+        if ($vendorId === '') {
+            $settlement = 'NONE';
+        } elseif (!in_array($settlement, ['VENDOR_ACCOUNT', 'DIRECT_PAYMENT', 'NONE'], true)) {
+            $settlement = 'VENDOR_ACCOUNT';
+        }
+
+        $this->vendorLedger->ensureTablesExist();
+        if ($settlement !== 'NONE' && Schema::hasTable('vendor_transactions')) {
+            $label = "{$productName} (+{$addedQty})";
+            $notes = "{$addedQty} units x " . number_format($unitCost, 2);
+            $stockTx = [
+                'id' => (string) Str::uuid(),
+                'business_id' => $businessId,
+                'vendor_id' => $vendorId,
+                'vendor_name' => $vendorName,
+                'type' => 'STOCK_PURCHASE',
+                'amount' => $total,
+                'signed_amount' => -$total,
+                'payment_method' => $settlement === 'VENDOR_ACCOUNT' ? 'Vendor Account' : $payMethod,
+                'reference_id' => (string) $product->id,
+                'reference_label' => $label,
+                'notes' => $notes,
+                'proof_path' => $settlement === 'VENDOR_ACCOUNT' ? $proofPath : null,
+                'performed_by_id' => $adminId,
+                'performed_by_name' => $adminName,
+                'transaction_date_millis' => $now,
+                'updated_at_ms' => $now,
+                'server_modified_at_ms' => $now,
+                'is_deleted' => false,
+            ];
+            DB::table('vendor_transactions')->insert($stockTx);
+            $this->audit->record($actor, 'CREATE', 'vendor_transaction', $stockTx['id'], $label, $businessId, null, null, $stockTx,
+                "Vendor Ledger [{$vendorName}]: STOCK_PURCHASE -" . number_format($total, 0) . " ({$stockTx['payment_method']}) from product form");
+
+            if ($settlement === 'DIRECT_PAYMENT') {
+                $payTx = [
+                    'id' => (string) Str::uuid(),
+                    'business_id' => $businessId,
+                    'vendor_id' => $vendorId,
+                    'vendor_name' => $vendorName,
+                    'type' => 'VENDOR_PAYMENT',
+                    'amount' => $total,
+                    'signed_amount' => $total,
+                    'payment_method' => $payMethod,
+                    'reference_id' => (string) $product->id,
+                    'reference_label' => "Direct Payment: {$label}",
+                    'notes' => 'Paid directly on stock purchase',
+                    'proof_path' => $proofPath,
+                    'performed_by_id' => $adminId,
+                    'performed_by_name' => $adminName,
+                    'transaction_date_millis' => $now + 1,
+                    'updated_at_ms' => $now + 1,
+                    'server_modified_at_ms' => $now + 1,
+                    'is_deleted' => false,
+                ];
+                DB::table('vendor_transactions')->insert($payTx);
+                $this->audit->record($actor, 'CREATE', 'vendor_transaction', $payTx['id'], $payTx['reference_label'], $businessId, null, null, $payTx,
+                    "Vendor Ledger [{$vendorName}]: VENDOR_PAYMENT +" . number_format($total, 0) . " ({$payMethod}) from product form");
+            }
+        }
+
+        if (!$request->boolean('record_stock_expense')) {
+            return $settlement === 'VENDOR_ACCOUNT'
+                ? ' & deducted ' . number_format($total, 0) . " from {$vendorName} balance."
+                : '';
+        }
+
+        $expenseMethod = $settlement === 'VENDOR_ACCOUNT' ? 'Vendor Account' : $payMethod;
+        $stockExpId = (string) Str::uuid();
+        $stockExpInsert = [
+            'id' => $stockExpId,
+            'business_id' => $businessId,
+            'title' => "Stock Purchase: {$productName} ({$addedQty} × " . number_format($unitCost, 2) . ')',
+            'category' => 'Stock Purchase',
+            'amount' => $total,
+            'payment_method' => $expenseMethod,
+            'payee' => $vendorName !== '' ? $vendorName : (string) ($data['brand'] ?? ''),
+            'notes' => ($isRestock
+                ? "Auto-logged when restocking {$addedQty} units of {$productName} via product edit"
+                : "Auto-logged when adding {$addedQty} units of {$productName}")
+                . ($settlement === 'VENDOR_ACCOUNT' ? ' (Settled via Vendor Balance)' : ''),
+            'performed_by_id' => $adminId,
+            'performed_by_name' => $adminName,
+            'expense_date_millis' => Carbon::now()->startOfDay()->getTimestampMs(),
+            'updated_at_ms' => $now,
+            'server_modified_at_ms' => $now,
+            'is_deleted' => false,
+        ];
+        if (Schema::hasColumn('expenses', 'proof_image_path')) {
+            $stockExpInsert['proof_image_path'] = $proofPath;
+        }
+        DB::table('expenses')->insert($stockExpInsert);
+        $this->audit->record($actor, 'CREATE', 'expense', $stockExpId, $stockExpInsert['title'], $businessId, null, null, $stockExpInsert);
+
+        return ' & Stock Purchase expense (Rs. ' . number_format($total, 0) . ') logged.';
+    }
+
+    /**
+     * Quick-add vendor used by the product form's vendor picker (the app
+     * picker has the same quick-add). Creates the vendor with a zero
+     * opening balance and returns it as JSON so the picker can select it
+     * without leaving the form; full vendor details stay editable on the
+     * Vendors page.
+     */
+    public function quickStoreVendor(Request $request)
+    {
+        $this->vendorLedger->ensureTablesExist();
+        $data = $request->validate([
+            'business_id' => ['required', 'string', 'max:64'],
+            'name' => ['required', 'string', 'max:200'],
+        ]);
+
+        $now = $this->vendorLedger->nowMs();
+        $id = (string) Str::uuid();
+        $adminId = $this->currentAdminId($request);
+        $adminName = $this->currentAdminName($request);
+        $row = [
+            'id' => $id,
+            'business_id' => trim((string) $data['business_id']),
+            'name' => trim((string) $data['name']),
+            'company_name' => '',
+            'phone' => '',
+            'email' => '',
+            'address' => '',
+            'opening_balance' => 0,
+            'opening_proof_path' => null,
+            'notes' => 'Quick-added from the product form',
+            'performed_by_id' => $adminId,
+            'performed_by_name' => $adminName,
+            'created_at_ms' => $now,
+            'updated_at_ms' => $now,
+            'server_modified_at_ms' => $now,
+            'is_deleted' => false,
+        ];
+        DB::table('vendors')->insert($row);
+        $this->audit->record(
+            $this->audit->actorFromAdminSession($request),
+            'CREATE',
+            'vendor',
+            $id,
+            $row['name'],
+            $row['business_id'],
+            null,
+            null,
+            $row,
+            "Created vendor account {$row['name']} (quick add from product form)"
+        );
+
+        return response()->json([
+            'ok' => true,
+            'vendor' => ['id' => $id, 'name' => $row['name'], 'balance' => 0.0],
+        ]);
     }
 
     public function updateBusiness(Request $request, string $id): RedirectResponse
@@ -761,9 +1062,27 @@ class AdminController extends Controller
 
         $products = $query->orderBy('name')->get();
 
+        // Vendors per business (with live balances) for the product form's
+        // Supplier / Vendor picker and settlement box, mirroring the app
+        // product editor, which lists the active business's vendors.
+        $this->vendorLedger->ensureTablesExist();
+        $balanceMap = $this->vendorLedger->computeVendorBalanceMap();
+        $bizVendors = [];
+        $allVendors = DB::table('vendors')
+            ->where('is_deleted', false)
+            ->orderBy('name')
+            ->get(['id', 'business_id', 'name']);
+        foreach ($allVendors as $v) {
+            $bizVendors[(string) $v->business_id][] = [
+                'id' => (string) $v->id,
+                'name' => (string) $v->name,
+                'balance' => (float) ($balanceMap[(string) $v->id] ?? 0),
+            ];
+        }
+
         return view('admin.products', compact(
             'businesses', 'bizMap', 'selectedBizId', 'activeTheme',
-            'products', 'search', 'filter', 'nowMs', 'thirtyDaysMs'
+            'products', 'search', 'filter', 'nowMs', 'thirtyDaysMs', 'bizVendors'
         ));
     }
 
@@ -779,7 +1098,7 @@ class AdminController extends Controller
             'pack_size' => ['nullable', 'string', 'max:64'],
             'barcode' => ['nullable', 'string', 'max:128'],
             'batch_number' => ['nullable', 'string', 'max:128'],
-            'expiry_date' => ['required', 'date'],
+            'expiry_date' => ['nullable', 'date'],
             'stock_qty' => ['required', 'integer', 'min:0'],
             'low_stock_threshold' => ['required', 'integer', 'min:0'],
             'purchase_price' => ['nullable', 'numeric', 'min:0'],
@@ -787,27 +1106,23 @@ class AdminController extends Controller
             'distributor_price' => ['nullable', 'numeric', 'min:0'],
             'wholesaler_price' => ['nullable', 'numeric', 'min:0'],
             'retail_price' => ['nullable', 'numeric', 'min:0'],
+            'vendor_id' => ['nullable', 'string', 'max:64'],
+            'vendor_settlement_mode' => ['nullable', 'string', 'in:NONE,VENDOR_ACCOUNT,DIRECT_PAYMENT'],
+            'margin_mode' => ['nullable', 'string', 'in:PERCENT,FLAT'],
+            'margin_value' => ['nullable', 'numeric', 'min:0'],
+            'purchase_proof' => ['nullable', 'file', 'max:6144'],
         ]);
 
         $this->purchaseImports->ensureTablesExist();
         $now = $this->rbac->nowMs();
-        $expiryMs = Carbon::parse($data['expiry_date'])->endOfDay()->getTimestampMs();
+        $expiryMs = $this->productFormExpiryMs($data, null);
         $purchasePrice = (float) ($data['purchase_price'] ?? 0);
-        $suggested = $purchasePrice > 0
-            ? $this->computeSuggestedTiersForBusiness($data['business_id'], $purchasePrice)
-            : ['distributor' => 0.0, 'wholesaler' => 0.0, 'retail' => 0.0, 'mrp' => 0.0];
-
-        $mrpPrice = (float) ($data['mrp_price'] ?? 0);
-        $distPrice = (float) ($data['distributor_price'] ?? 0);
-        $whlsPrice = (float) ($data['wholesaler_price'] ?? 0);
-        $retailPrice = (float) ($data['retail_price'] ?? 0);
-
-        if ($purchasePrice > 0) {
-            if ($mrpPrice <= 0) $mrpPrice = $suggested['mrp'];
-            if ($distPrice <= 0) $distPrice = $suggested['distributor'];
-            if ($whlsPrice <= 0) $whlsPrice = $suggested['wholesaler'];
-            if ($retailPrice <= 0) $retailPrice = $suggested['retail'];
-        }
+        $tiers = $this->productFormTierPrices($data, $purchasePrice);
+        $mrpPrice = $tiers['mrp'];
+        $distPrice = $tiers['distributor'];
+        $whlsPrice = $tiers['wholesaler'];
+        $retailPrice = $tiers['retail'];
+        [$vendorId, $vendorName] = $this->productFormVendor($data);
 
         $stockQty = (int) $data['stock_qty'];
         $productName = trim($data['name']);
@@ -840,6 +1155,10 @@ class AdminController extends Controller
             'server_modified_at_ms' => $now,
             'is_deleted' => false,
         ];
+        if (Schema::hasColumn('products', 'vendor_id')) {
+            $productInsert['vendor_id'] = $vendorId;
+            $productInsert['vendor_name'] = $vendorName;
+        }
         DB::table('products')->insert($productInsert);
 
         $actor = $this->audit->actorFromAdminSession($request);
@@ -856,31 +1175,18 @@ class AdminController extends Controller
             "Added product '{$productName}' (Stock: {$stockQty}, Retail: " . number_format($retailPrice, 0) . ')'
         );
 
-        $totalStockCost = $stockQty * $purchasePrice;
-        $loggedExpenseMsg = '';
-        if ($request->boolean('record_stock_expense') && $totalStockCost > 0) {
-            $payMethod = trim((string) $request->input('purchase_payment_method', 'Cash')) ?: 'Cash';
-            $stockExpId = (string) Str::uuid();
-            $stockExpInsert = [
-                'id' => $stockExpId,
-                'business_id' => $data['business_id'],
-                'title' => "Stock Purchase: {$productName} ({$stockQty} × " . number_format($purchasePrice, 2) . ')',
-                'category' => 'Stock Purchase',
-                'amount' => $totalStockCost,
-                'payment_method' => $payMethod,
-                'payee' => (string) ($data['brand'] ?? ''),
-                'notes' => "Auto-logged when adding {$stockQty} units of {$productName}",
-                'performed_by_id' => $adminId,
-                'performed_by_name' => $adminName,
-                'expense_date_millis' => Carbon::now()->startOfDay()->getTimestampMs(),
-                'updated_at_ms' => $now,
-                'server_modified_at_ms' => $now,
-                'is_deleted' => false,
-            ];
-            DB::table('expenses')->insert($stockExpInsert);
-            $this->audit->record($actor, 'CREATE', 'expense', $stockExpId, $stockExpInsert['title'], $data['business_id'], null, null, $stockExpInsert);
-            $loggedExpenseMsg = ' & Stock Purchase expense (Rs. ' . number_format($totalStockCost, 0) . ') logged.';
-        }
+        $savedProduct = DB::table('products')->where('id', $productId)->first();
+        $proofPath = $this->storeProofUpload($request, 'purchase_proof');
+        $loggedExpenseMsg = $this->recordProductPurchaseAccounting(
+            $request,
+            $data,
+            $savedProduct,
+            $stockQty,
+            $vendorId,
+            $vendorName,
+            $proofPath,
+            false
+        );
 
         return redirect()->route('admin.products')->with('success', 'Product added and queued for sync' . $loggedExpenseMsg);
     }
@@ -897,20 +1203,28 @@ class AdminController extends Controller
             'pack_size' => ['nullable', 'string', 'max:64'],
             'barcode' => ['nullable', 'string', 'max:128'],
             'batch_number' => ['nullable', 'string', 'max:128'],
-            'expiry_date' => ['required', 'date'],
+            'expiry_date' => ['nullable', 'date'],
             'stock_qty' => ['required', 'integer', 'min:0'],
             'low_stock_threshold' => ['required', 'integer', 'min:0'],
             'purchase_price' => ['nullable', 'numeric', 'min:0'],
             'mrp_price' => ['nullable', 'numeric', 'min:0'],
             'distributor_price' => ['nullable', 'numeric', 'min:0'],
             'wholesaler_price' => ['nullable', 'numeric', 'min:0'],
-            'retail_price' => ['required', 'numeric', 'min:0'],
+            'retail_price' => ['nullable', 'numeric', 'min:0'],
+            'vendor_id' => ['nullable', 'string', 'max:64'],
+            'vendor_settlement_mode' => ['nullable', 'string', 'in:NONE,VENDOR_ACCOUNT,DIRECT_PAYMENT'],
+            'margin_mode' => ['nullable', 'string', 'in:PERCENT,FLAT'],
+            'margin_value' => ['nullable', 'numeric', 'min:0'],
+            'purchase_proof' => ['nullable', 'file', 'max:6144'],
         ]);
 
         $this->purchaseImports->ensureTablesExist();
         $oldProduct = DB::table('products')->where('id', $id)->first();
         $now = $this->rbac->nowMs();
-        $expiryMs = Carbon::parse($data['expiry_date'])->endOfDay()->getTimestampMs();
+        $expiryMs = $this->productFormExpiryMs($data, $oldProduct);
+        $purchasePrice = (float) ($data['purchase_price'] ?? 0);
+        $tiers = $this->productFormTierPrices($data, $purchasePrice);
+        [$vendorId, $vendorName] = $this->productFormVendor($data);
 
         $prodUpdate = [
             'business_id' => $data['business_id'],
@@ -925,16 +1239,20 @@ class AdminController extends Controller
             'expiry_date_millis' => $expiryMs,
             'stock_qty' => (int) $data['stock_qty'],
             'low_stock_threshold' => (int) $data['low_stock_threshold'],
-            'purchase_price' => (float) ($data['purchase_price'] ?? 0),
-            'mrp_price' => (float) ($data['mrp_price'] ?? 0),
-            'distributor_price' => (float) ($data['distributor_price'] ?? 0),
-            'wholesaler_price' => (float) ($data['wholesaler_price'] ?? 0),
-            'retail_price' => (float) $data['retail_price'],
+            'purchase_price' => $purchasePrice,
+            'mrp_price' => $tiers['mrp'],
+            'distributor_price' => $tiers['distributor'],
+            'wholesaler_price' => $tiers['wholesaler'],
+            'retail_price' => $tiers['retail'],
             'performed_by_id' => $this->currentAdminId($request),
             'performed_by_name' => $this->currentAdminName($request),
             'updated_at_ms' => $now,
             'server_modified_at_ms' => $now,
         ];
+        if (Schema::hasColumn('products', 'vendor_id')) {
+            $prodUpdate['vendor_id'] = $vendorId;
+            $prodUpdate['vendor_name'] = $vendorName;
+        }
         DB::table('products')->where('id', $id)->update($prodUpdate);
         $newProduct = DB::table('products')->where('id', $id)->first();
 
@@ -966,7 +1284,25 @@ class AdminController extends Controller
                 ->with('error', 'Product saved, but completing the import line failed: ' . (string) ($finalize['message'] ?? 'unknown error'));
         }
 
-        return redirect()->route('admin.products')->with('success', 'Product updated and synced.');
+        // Manual purchase accounting for the ADDED quantity only, exactly
+        // like the app editor (draft completions skip this: the import
+        // approval path above already posted their money, exactly once).
+        $addedQty = $oldProduct
+            ? max(0, (int) $data['stock_qty'] - (int) $oldProduct->stock_qty)
+            : (int) $data['stock_qty'];
+        $proofPath = $this->storeProofUpload($request, 'purchase_proof');
+        $accountingMsg = $this->recordProductPurchaseAccounting(
+            $request,
+            $data,
+            $newProduct,
+            $addedQty,
+            $vendorId,
+            $vendorName,
+            $proofPath,
+            true
+        );
+
+        return redirect()->route('admin.products')->with('success', 'Product updated and synced.' . $accountingMsg);
     }
 
     public function adjustStock(Request $request, string $id): RedirectResponse
@@ -3053,39 +3389,12 @@ class AdminController extends Controller
         return back()->with('success', $result['message']);
     }
 
-    // ---------- CSV Purchase Imports (Draft -> Approve) ----------
-
-    public function imports(Request $request): View
-    {
-        $this->purchaseImports->ensureTablesExist();
-        $businesses = $this->activeBusinesses();
-        $bizMap = $businesses->keyBy('id');
-        $selectedBizId = $this->selectedBusinessId($request);
-        $activeTheme = $this->activeTheme($request, $businesses);
-        $statusFilter = strtoupper((string) $request->query('status', 'all'));
-
-        $query = DB::table('purchase_imports')->where('is_deleted', false);
-        if ($selectedBizId !== '') {
-            $query->where('business_id', $selectedBizId);
-        }
-        if (in_array($statusFilter, ['DRAFT', 'PARTIAL', 'COMPLETED'], true)) {
-            $query->where('status', $statusFilter);
-        }
-        $imports = $query->orderByDesc('created_at_ms')->get();
-
-        $stats = DB::table('purchase_import_items')
-            ->where('is_deleted', false)
-            ->whereIn('import_id', $imports->pluck('id')->all())
-            ->selectRaw('import_id, COUNT(*) as total_items, SUM(CASE WHEN status = \'APPROVED\' THEN 1 ELSE 0 END) as approved_items, SUM(value) as total_value, SUM(CASE WHEN status = \'PENDING\' THEN value ELSE 0 END) as pending_value')
-            ->groupBy('import_id')
-            ->get()
-            ->keyBy('import_id');
-
-        return view('admin.imports', compact(
-            'businesses', 'bizMap', 'selectedBizId', 'activeTheme',
-            'imports', 'stats', 'statusFilter'
-        ));
-    }
+    // ---------- CSV Purchase Import (upload only) ----------
+    // There is no separate imports management module: the upload creates
+    // DRAFT products in the Products list (grouped by vendor in the
+    // purchase_imports tables), and drafts are completed or deleted from
+    // the Products list through the normal product form. The draft data,
+    // PurchaseImportService and the finalize/posting path stay in place.
 
     public function storeImport(Request $request): RedirectResponse
     {
@@ -3120,195 +3429,47 @@ class AdminController extends Controller
             return back()->with('error', 'No valid rows found. Each row needs a product name and a quantity above zero. ' . $result['skipped'] . ' row(s) skipped.');
         }
 
-        $msg = 'Created ' . count($result['imports']) . ' draft import(s) with ' . $result['created_items'] . ' line(s). Nothing has been added to stock, expenses or vendor balances yet. Review and approve the lines to apply them.';
+        $msg = 'Imported ' . $result['created_items'] . ' product(s) as drafts. They are in the Products list below with a Draft badge - open a draft in the product form and save it to complete it. Nothing has been added to sellable stock, expenses or vendor balances yet.';
         if ($result['skipped'] > 0) {
             $msg .= ' ' . $result['skipped'] . ' invalid row(s) were skipped.';
         }
 
-        if (count($result['imports']) === 1) {
-            return redirect()->route('admin.imports.show', $result['imports'][0]->id)->with('success', $msg);
-        }
-        return redirect()->route('admin.imports')->with('success', $msg);
-    }
-
-    public function showImport(Request $request, string $id): View|RedirectResponse
-    {
-        $this->purchaseImports->ensureTablesExist();
-        $import = DB::table('purchase_imports')->where('id', $id)->where('is_deleted', false)->first();
-        if (!$import) {
-            return redirect()->route('admin.imports')->with('error', 'Draft import not found.');
-        }
-
-        $businesses = $this->activeBusinesses();
-        $bizMap = $businesses->keyBy('id');
-        $selectedBizId = $this->selectedBusinessId($request);
-        $activeTheme = $this->activeTheme($request, $businesses);
-
-        $items = DB::table('purchase_import_items')
-            ->where('import_id', $id)
-            ->where('is_deleted', false)
-            ->orderBy('created_at_ms')
-            ->get();
-
-        $vendorBalance = null;
-        if (!empty($import->vendor_id)) {
-            $vendor = DB::table('vendors')->where('id', $import->vendor_id)->where('is_deleted', false)->first();
-            if ($vendor) {
-                $txSum = DB::table('vendor_transactions')
-                    ->where('vendor_id', $vendor->id)
-                    ->where('is_deleted', false)
-                    ->sum('signed_amount');
-                $vendorBalance = (float) $vendor->opening_balance + (float) $txSum;
-            }
-        }
-
-        return view('admin.import_show', compact(
-            'businesses', 'bizMap', 'selectedBizId', 'activeTheme',
-            'import', 'items', 'vendorBalance'
-        ));
-    }
-
-    public function storeImportItem(Request $request, string $id): RedirectResponse
-    {
-        $data = $request->validate($this->importItemRules());
-        $actor = $this->audit->actorFromAdminSession($request);
-        $result = $this->purchaseImports->addItem($id, $data, $actor);
-        if (!$result['ok']) {
-            return back()->with('error', $result['message']);
-        }
-        return back()->with('success', $result['message']);
-    }
-
-    public function updateImportItem(Request $request, string $id): RedirectResponse
-    {
-        $data = $request->validate($this->importItemRules());
-        $actor = $this->audit->actorFromAdminSession($request);
-        $result = $this->purchaseImports->updateItem($id, $data, $actor);
-        if (!$result['ok']) {
-            return back()->with('error', $result['message']);
-        }
-        return back()->with('success', $result['message']);
-    }
-
-    public function deleteImportItem(Request $request, string $id): RedirectResponse
-    {
-        $actor = $this->audit->actorFromAdminSession($request);
-        $result = $this->purchaseImports->deleteItem($id, $actor);
-        if (!$result['ok']) {
-            return back()->with('error', $result['message']);
-        }
-        return back()->with('success', $result['message']);
-    }
-
-    public function approveImportItem(Request $request, string $id): RedirectResponse
-    {
-        $actor = $this->audit->actorFromAdminSession($request);
-        $result = $this->purchaseImports->approveItem($id, $actor);
-        if (!$result['ok']) {
-            return back()->with('error', $result['message']);
-        }
-        return back()->with('success', $result['message']);
-    }
-
-    public function approveAllImportItems(Request $request, string $id): RedirectResponse
-    {
-        $actor = $this->audit->actorFromAdminSession($request);
-        $result = $this->purchaseImports->approveAllItems($id, $actor);
-        if (!$result['ok'] && $result['approved'] === 0) {
-            return back()->with('error', $result['message']);
-        }
-        return back()->with('success', $result['message']);
-    }
-
-    public function deleteImport(Request $request, string $id): RedirectResponse
-    {
-        $actor = $this->audit->actorFromAdminSession($request);
-        $result = $this->purchaseImports->deleteImport($id, $actor);
-        if (!$result['ok']) {
-            return back()->with('error', $result['message']);
-        }
-        return redirect()->route('admin.imports')->with('success', $result['message']);
-    }
-
-    private function importItemRules(): array
-    {
-        return [
-            'product_name' => ['required', 'string', 'max:200'],
-            'pack_size' => ['nullable', 'string', 'max:64'],
-            'brand' => ['nullable', 'string', 'max:200'],
-            'company' => ['nullable', 'string', 'max:200'],
-            'batch_number' => ['nullable', 'string', 'max:128'],
-            'quantity' => ['required', 'integer', 'min:1'],
-            'value' => ['required', 'numeric', 'min:0'],
-            'policy' => ['nullable', 'string', 'max:255'],
-        ];
+        return redirect()->route('admin.products')->with('success', $msg);
     }
 
     /**
-     * Canonical purchase-CSV columns, keyed by squashed header name (see
-     * normalizePurchaseCsvHeader): "Product Name", "ProductName" and
-     * "product_name" all squash to "productname".
+     * Normalized CSV header -> row field, mirroring the app parser
+     * (CsvPurchaseParser) alias for alias so a file parses identically on
+     * both sides.
      */
     private function purchaseCsvHeaderMap(): array
     {
         return [
-            'productname' => 'product_name',
-            'product' => 'product_name',
-            'itemname' => 'product_name',
-            'item' => 'product_name',
-            'packsize' => 'pack_size',
-            'pack' => 'pack_size',
-            'size' => 'pack_size',
-            'unitpacksize' => 'pack_size',
-            'unitsize' => 'pack_size',
+            'productname' => 'product_name', 'product' => 'product_name', 'itemname' => 'product_name', 'item' => 'product_name',
+            'packsize' => 'pack_size', 'pack' => 'pack_size', 'size' => 'pack_size', 'unitpacksize' => 'pack_size', 'unitsize' => 'pack_size',
             'brand' => 'brand',
             'company' => 'company',
-            'batch' => 'batch_number',
-            'batchnumber' => 'batch_number',
-            'batchno' => 'batch_number',
-            'batchlot' => 'batch_number',
-            'lot' => 'batch_number',
-            'quantity' => 'quantity',
-            'qty' => 'quantity',
-            'value' => 'value',
-            'amount' => 'value',
-            'totalvalue' => 'value',
-            'total' => 'value',
+            'batch' => 'batch_number', 'batchnumber' => 'batch_number', 'batchno' => 'batch_number', 'batchlot' => 'batch_number', 'lot' => 'batch_number',
+            'quantity' => 'quantity', 'qty' => 'quantity',
+            'value' => 'value', 'amount' => 'value', 'totalvalue' => 'value', 'total' => 'value',
             'policy' => 'policy',
-            'vendor' => 'vendor',
-            'vendorname' => 'vendor',
-            'supplier' => 'vendor',
-            'suppliername' => 'vendor',
+            'vendor' => 'vendor', 'vendorname' => 'vendor', 'supplier' => 'vendor', 'suppliername' => 'vendor',
         ];
     }
 
     /**
-     * Normalizes a CSV header cell for matching: lowercases it, drops
-     * parenthetical notes such as "(pcs)" or "(Rs.)", then removes every
-     * remaining non-alphanumeric character so spaces, underscores and
-     * trailing punctuation cannot break the match ("Qty." -> "qty",
+     * Squashes a header cell for matching, same rule as the app parser:
+     * lowercase, drop parenthetical notes such as "(pcs)", then remove
+     * every remaining non-alphanumeric character ("Qty." -> "qty",
      * "Product_Name" -> "productname").
      */
-    private function normalizePurchaseCsvHeader(string $header): string
+    private function normalizePurchaseCsvHeader(string $raw): string
     {
-        $h = strtolower(trim($header));
+        $h = strtolower(trim(trim($raw), '"'));
         $h = preg_replace('/\([^)]*\)/', ' ', $h) ?? $h;
         return preg_replace('/[^a-z0-9]+/', '', $h) ?? '';
     }
 
-    /**
-     * Parses a supplier CSV into normalized import rows.
-     *
-     * The parser is deliberately forgiving about how spreadsheet tools save
-     * CSVs: UTF-16 files (LE/BE byte order marks) are converted to UTF-8, a
-     * UTF-8 BOM is stripped, the delimiter (comma, semicolon or tab) is
-     * auto-detected from the header line, and header names are matched on
-     * their squashed form (see normalizePurchaseCsvHeader).
-     *
-     * @return array{ok: bool, headers_recognized: bool, rows: array<int, array<string, mixed>>}
-     *         ok=false when the file cannot be read; headers_recognized=false
-     *         when no product column could be matched in the header row.
-     */
     private function parsePurchaseCsv(string $path): array
     {
         $raw = @file_get_contents($path);

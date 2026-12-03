@@ -1196,13 +1196,12 @@ class HassanAgroRepository(
         performedByName: String,
         now: Long
     ): PurchaseImportItemEntity {
-        val activeMatch = productDao.getActiveByBusiness(item.businessId).firstOrNull { product ->
-            !product.isDraft &&
-                product.name == item.productName &&
-                product.packSize == item.packSize &&
-                product.batchNumber == item.batchNumber
-        }
-        if (activeMatch != null) return item
+        // A draft product is created for EVERY line, including one that
+        // matches an existing ACTIVE product: the Products list is the
+        // only place a line is reviewed and completed (there is no
+        // Imports management screen). On completion such a draft merges
+        // into the matched product instead of activating as a duplicate
+        // (see approvePurchaseImportItem).
         val draft = ProductEntity(
             businessId = item.businessId,
             name = item.productName,
@@ -1386,31 +1385,54 @@ class HassanAgroRepository(
                 val vendorName = purchaseImport.vendorName
 
                 // 1. Product resolution. A line linked to a DRAFT product
-                // activates THAT product: its stock figure already carries
-                // the line quantity (or the admin's edit from the product
-                // form), so stock is NOT added again. This is the single
-                // posting path shared by the Imports Approve action and by
-                // saving the draft in the Add/Edit Product form, so the two
-                // entry points can never double-post (the PENDING check
-                // above and the vendor-transaction reference guard below).
+                // completes through THAT draft: its stock figure already
+                // carries the line quantity (or the admin's edit from the
+                // product form), so stock is NOT added again. This is the
+                // single posting path, reached by saving the draft in the
+                // Add/Edit Product form, and it can never double-post (the
+                // PENDING check above and the vendor-transaction reference
+                // guard below).
                 val linkedDraft = item.productId.takeIf { it.isNotBlank() }
                     ?.let { productDao.getById(it) }
                     ?.takeIf { !it.isDeleted && it.isDraft }
-                // Otherwise match an ACTIVE product on name + pack size +
-                // batch inside the business (drafts of other lines are
-                // excluded) and restock it, or create a fresh product.
-                val matchingProduct = if (linkedDraft == null) {
-                    productDao.getActiveByBusiness(item.businessId)
-                        .firstOrNull { product ->
-                            !product.isDraft &&
-                                product.name == item.productName.trim() &&
-                                product.packSize == item.packSize.trim() &&
-                                product.batchNumber == item.batchNumber.trim()
-                        }
-                } else {
-                    null
-                }
-                val resolvedProduct = if (linkedDraft != null) {
+                // Match an ACTIVE product on name + pack size + batch
+                // inside the business (drafts are excluded). With a linked
+                // draft, a match means the draft MERGES into the matched
+                // product (restock by the draft's stock figure, draft row
+                // removed) instead of activating as a duplicate; without a
+                // linked draft (older lines), a match is restocked by the
+                // line quantity, as before.
+                val matchingProduct = productDao.getActiveByBusiness(item.businessId)
+                    .firstOrNull { product ->
+                        !product.isDraft &&
+                            product.name == item.productName.trim() &&
+                            product.packSize == item.packSize.trim() &&
+                            product.batchNumber == item.batchNumber.trim()
+                    }
+                val resolvedProduct = if (linkedDraft != null && matchingProduct != null) {
+                    productDao.upsert(
+                        linkedDraft.copy(
+                            isDeleted = true,
+                            performedById = performedById,
+                            performedByName = performedByName,
+                            updatedAt = now,
+                            syncStatus = SyncStatus.PENDING.name
+                        )
+                    )
+                    matchingProduct.copy(
+                        stockQty = matchingProduct.stockQty + linkedDraft.stockQty,
+                        purchasePrice = if (linkedDraft.purchasePrice > 0.0) linkedDraft.purchasePrice else matchingProduct.purchasePrice,
+                        vendorId = if (vendorId.isNotBlank()) vendorId else matchingProduct.vendorId,
+                        vendorName = if (vendorId.isNotBlank()) vendorName else matchingProduct.vendorName,
+                        brand = if (matchingProduct.brand.isBlank()) item.brand.trim() else matchingProduct.brand,
+                        company = if (matchingProduct.company.isBlank()) item.company.trim() else matchingProduct.company,
+                        policy = if (matchingProduct.policy.isBlank()) item.policy.trim() else matchingProduct.policy,
+                        performedById = performedById,
+                        performedByName = performedByName,
+                        updatedAt = now,
+                        syncStatus = SyncStatus.PENDING.name
+                    )
+                } else if (linkedDraft != null) {
                     linkedDraft.copy(
                         isDraft = false,
                         performedById = performedById,
