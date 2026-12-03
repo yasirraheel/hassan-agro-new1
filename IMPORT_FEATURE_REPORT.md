@@ -507,3 +507,26 @@ Four orders from Asif: (1) the Company field goes completely - the supplier vend
 1. Pull and deploy the backend (AdminController, PurchaseImportService and four blades changed; NO new migration this round).
 2. Rebuild the Android app in Android Studio.
 3. Check: product form has no Company field anywhere; calculator pills and the margin box sit at one height with no Settings Steps line under them; prices everywhere show whole rupees (1050, 1,190) while a printed invoice still shows its decimals (1,189.65).
+
+## Round 10 (2026-12-03): POS Rate field value clipped - internal padding fixed, height unchanged
+
+Asif's screenshot of POS Checkout: in the cart line row, the Rate field's value (1,433) was vertically clipped and unreadable - only the tops of the digits showed. His ruling on the fix: the field's height is fine as it is, do NOT change it; the defect is the field's internal content padding hiding the text.
+
+### Root cause
+The Rate field (PosCheckoutSheet, PosCartLineRow) is a labeled OutlinedTextField capped at height 48.dp. A stock OutlinedTextField's default internal content padding is sized for the standard 56.dp labeled field; inside the 48.dp height that padding pushed the single-line value down and the bottom of the digits was clipped by the field's own box. Every other labeled field in the sheet (Customer Name, Phone, Email, Tax Rate, Discount, Bill Note, Amount Received) carries no height cap and renders fully - this was the only field combining a short fixed height with the stock internal padding.
+
+### Fix (padding, not height)
+- Height unchanged: width 105.dp, height 48.dp, exactly as before.
+- The field is now rendered as a BasicTextField with OutlinedTextFieldDefaults.DecorationBox (Material3 1.3, BOM 2024.09): same "Rate" floating label, same default outlined colors/container, same decimal keyboard and change handling. The only geometry change is the decoration's contentPadding: default internal padding -> PaddingValues(horizontal = 12.dp, vertical = 0.dp). With the vertical padding zeroed, the value renders fully inside the same 48.dp height. Text style is bodyLarge, matching the sibling fields; cursor uses the theme primary color, as the stock field did.
+
+### App-wide audit (same lens)
+- Every other contentPadding hit in the app belongs to buttons, chips or lazy lists, not text-field internals.
+- The app's only other BasicTextField (CompactSearchBar in CommonComponents) sets no internal content padding and centers its text in its container - no clipping risk.
+- All remaining labeled OutlinedTextFields app-wide use the default internal padding with NO height cap, so none can clip this way. The Rate field was the only case; nothing else changed.
+
+### Verification
+Static audit only (no Android SDK here; Asif's Android Studio build is the runtime check). Brace/paren/bracket balance 0 on PosCheckoutSheet.kt (string/comment-aware count); the edited block re-read in full; height confirmed still 48.dp in the final code.
+
+### What Asif must do (round 10)
+1. Rebuild the Android app in Android Studio (no backend change, no migration this round).
+2. Open POS Checkout with an item in the cart: the Rate value must read fully (e.g. 1,433) inside the same-sized field.

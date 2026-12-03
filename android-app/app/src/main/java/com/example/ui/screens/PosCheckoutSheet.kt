@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -52,6 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -68,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -76,6 +80,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1047,21 +1052,42 @@ private fun PosCartLineRow(
                         Icon(Icons.Default.Add, contentDescription = "Increase quantity", modifier = Modifier.size(18.dp))
                     }
                 }
-                OutlinedTextField(
+                // Rate field: the height stays 48.dp (Asif: the height
+                // is fine). The defect was internal: a stock
+                // OutlinedTextField's default content padding is sized
+                // for the standard 56.dp field, so inside 48.dp it
+                // pushed the value down and clipped it. Same field,
+                // same label, rendered through DecorationBox with the
+                // vertical content padding zeroed, so the value sits
+                // fully visible in the unchanged 48.dp height.
+                val rateInteractionSource = remember { MutableInteractionSource() }
+                BasicTextField(
                     value = rateText,
                     onValueChange = {
                         rateText = it
                         it.toDoubleOrNull()?.let(onUnitPriceChange)
                     },
-                    label = { Text("Rate", maxLines = 1) },
+                    textStyle = MaterialTheme.typography.bodyLarge,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
-                    // Capped height: an unconstrained field rendered far
-                    // taller than the quantity stepper beside it.
+                    interactionSource = rateInteractionSource,
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier
                         .width(105.dp)
                         .height(48.dp)
-                )
+                ) { innerTextField ->
+                    OutlinedTextFieldDefaults.DecorationBox(
+                        value = rateText,
+                        innerTextField = innerTextField,
+                        enabled = true,
+                        singleLine = true,
+                        visualTransformation = VisualTransformation.None,
+                        interactionSource = rateInteractionSource,
+                        label = { Text("Rate", maxLines = 1) },
+                        colors = OutlinedTextFieldDefaults.colors(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                    )
+                }
                 Text(
                     text = Formatters.formatPkr(line.lineTotal, currency),
                     style = MonoFigureMedium,
