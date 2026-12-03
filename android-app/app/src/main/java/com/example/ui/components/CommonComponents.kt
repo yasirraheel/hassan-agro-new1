@@ -907,53 +907,58 @@ fun BusinessSwitcherSheet(
                 val bizTheme = AppThemeOption.fromKey(biz.themeKey)
                 val accent = if (isDark) bizTheme.darkPrimaryColor else bizTheme.primaryColor
                 val selectedBg = if (isDark) bizTheme.darkPrimaryContainerColor else bizTheme.primaryContainerColor.copy(alpha = 0.55f)
-                Surface(shadowElevation = 1.5.dp, 
+                // Single flat layer (Round 13): the fill and the outline
+                // live on the row element itself - clip + background +
+                // border in one modifier chain, content padded inside.
+                // The old elevated Surface rendered as a filled rectangle
+                // nested inside a separate outlined box on device; this
+                // structure cannot do that.
+                val rowShape = MaterialTheme.shapes.medium
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 4.dp)
+                        .clip(rowShape)
+                        .background(
+                            if (isSelected) selectedBg else MaterialTheme.colorScheme.surface
+                        )
+                        .border(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) accent else MaterialTheme.colorScheme.outlineVariant,
+                            shape = rowShape
+                        )
                         .testTag("switch_business_${biz.id}")
                         .clickable {
                             onSelectBusiness(biz.id)
                             onDismiss()
-                        },
-                    shape = MaterialTheme.shapes.medium,
-                    color = if (isSelected) selectedBg else MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                        width = if (isSelected) 1.5.dp else 1.dp,
-                        color = if (isSelected) accent else MaterialTheme.colorScheme.outlineVariant
-                    )
+                        }
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        BusinessLogoAvatar(business = biz, size = 38.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = biz.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${bizTheme.label} • ${biz.tagline.ifBlank { biz.invoicePrefix }}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (isSelected) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Active business",
-                                tint = accent
-                            )
-                        }
+                    BusinessLogoAvatar(business = biz, size = 38.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = biz.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${bizTheme.label} • ${biz.tagline.ifBlank { biz.invoicePrefix }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = "Active business",
+                            tint = accent
+                        )
                     }
                 }
             }

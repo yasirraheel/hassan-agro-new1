@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PurchaseImportEntity::class,
         PurchaseImportItemEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -296,6 +296,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // v9: customer dues snapshot on invoices (invoices.previousDues /
+        // totalDues). Nullable REAL columns: NULL means the sale had no
+        // saved customer linked (or predates the feature), so its document
+        // prints no dues lines. Synced with the backend invoices
+        // previous_dues / total_dues columns.
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE invoices ADD COLUMN previousDues REAL DEFAULT NULL")
+                db.execSQL("ALTER TABLE invoices ADD COLUMN totalDues REAL DEFAULT NULL")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -306,7 +318,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "hassan_agro_ledger.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .build()
                     .also { INSTANCE = it }
             }

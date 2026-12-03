@@ -562,3 +562,43 @@ Static audit only (no Android SDK here; Asif's Android Studio build is the runti
 ### What Asif must do (round 12)
 1. Rebuild the Android app in Android Studio (no backend change, no migration this round; the Part 1 backend file is already live on the server and now matches the local copy).
 2. Optional check: with the VPN off and the IP blocked, run a sync - the toast should read one short line, e.g. "Sync failed (offline data safe): Connection blocked. Try VPN or restart router."
+
+---
+
+## Round 13 - Customer dues on the invoice, POS auto pricing tier, Businesses sheet flattening
+
+Three items from Asif, one round, one push.
+
+### 1. Customer dues printed on every saved-customer invoice (the headline)
+Every sales invoice for a SAVED customer now carries two extra totals lines, in all three document renderings (app thermal receipt, app Minimal A4 PDF, panel web invoice in both its Thermal and Minimal views):
+
+- **Previous Dues**: the customer's outstanding balance immediately before this sale.
+- **Total Dues**: Previous Dues + this invoice's unpaid amount (its balance_due at creation).
+
+**Snapshot, never live:** the two figures are computed once, at sale creation, and stored on the invoice record itself (new columns below). Reprinting or re-viewing an old invoice always shows the dues AS OF that invoice. Later payments and later sales never rewrite it. Two protections enforce this: the app freezes the values into the invoice row at creation (later payment/return flows copy the entity unchanged), and the sync push has a preservation guard - if a later push of the same invoice arrives WITHOUT the snapshot (older app, payment re-push), the server keeps the stored snapshot instead of nulling it.
+
+**The dues source (no parallel formula):** the app computes Previous Dues with `computeCustomerStats` - the exact function the Customers tab card uses (customer opening balance + balance_due summed over the customer's earlier non-returned invoices, matched by customer id, or by name+phone for legacy id-less invoices). It runs inside `createInvoiceAndDeductStock` BEFORE the new invoice is inserted, so "before this sale" is exact. Total Dues = Previous Dues + the new invoice's balanceDue.
+
+**The cash case (Asif re-emphasized it, implemented exactly):** the lines print on EVERY saved-customer invoice, including a fully paid cash sale. Nothing in any renderer conditions the dues lines on payment status or on a balance being due - only on the snapshot existing. A customer who owes 6,500 from before and pays this bill in full cash gets an invoice printing Previous Dues 6,500 / Total Dues 6,500. A brand-new customer's first cash sale prints Previous Dues 0 / Total Dues 0 (stored as real zeros, not null). Only a WALK-IN sale (no saved customer linked) has no snapshot and prints no dues lines, and invoices created before this feature behave the same (NULL snapshot).
+
+**Storage and sync:** backend migration `2026_01_13_000000_add_dues_snapshot_to_invoices` adds nullable `previous_dues` / `total_dues` decimal(14,2) to invoices (NULL = no dues lines). SyncController push stores them (Schema-guarded, with the preservation guard above) and pull returns `previousDues` / `totalDues`. App: Room v9 (MIGRATION_8_9 adds nullable REAL `previousDues` / `totalDues` to invoices), InvoiceEntity and InvoiceDto carry them both directions. Documents keep the Round 9 document formatting (2 decimals, docPkr / formatDocPkr) for the new lines; screen formatters were not used on documents.
+
+**Edit/delete decision (conservative, as specified):** recording a payment, collecting credit from the panel, or returning a sale changes only that invoice's own payment fields, exactly as before; NO invoice's snapshot is ever recomputed or touched after creation, and other invoices' snapshots never change. On a RETURNED invoice the dues lines are not printed (the sale was reversed; every renderer already suppresses its due lines for returned invoices) - the stored snapshot values themselves remain untouched.
+
+### 2. POS auto pricing tier from the picked customer
+- Source field: the customer record's existing **`pricingTier`** (customers.pricing_tier, set in the customer editor) - no new field was invented.
+- Trace of what already existed: `selectBillingCustomer` already switched `pricingTier` to `PricingTier.fromName(customer.pricingTier)` on Pick and repriced every cart line through `product.priceForTier(tier)`; both POS surfaces (BillingScreen and PosCheckoutSheet, incl. the Customers tab "New Bill" path) route Pick through it. Example: tier Retail, pick a DISTRIBUTOR customer - tier becomes Distributor and a cart line's rate moves from retailPrice to distributorPrice immediately. A typed walk-in name changes nothing (`updateBillingCustomer` never touches the tier for unlinked typing).
+- What was missing and is now added - **revert on clear**: the draft now remembers `tierBeforeCustomerPick` (the tier in effect before the FIRST customer pick of the sale; picking a second customer does not overwrite it). Clearing the customer (the X / clear action, the picker's no-customer option - both call `selectBillingCustomer(null)`) restores that tier and reprices the cart back. Typing over the picked customer's name, which unlinks the customer, reverts the same way. The tier is never locked: `updateBillingTier` still lets the cashier change it manually at any point, and the invoice records the tier actually used, as before. Held carts carry the saved pre-pick tier inside the draft, so hold/resume keeps the behavior.
+
+### 3. Your Businesses sheet: nested filled rectangle removed
+Asif's screenshot: the selected business row rendered as a filled rectangle nested inside a separate outlined box (box-in-a-box). The row in `BusinessSwitcherSheet` (CommonComponents.kt) was rebuilt as ONE flat layer: clip + background + border in a single modifier chain on the row element itself, content padded inside it, the elevated nested Surface (and its shadow) gone. Fill and outline now belong to the same element, so no inner rectangle can appear. Selection behavior, testTag and the check indicator are unchanged.
+
+### Verification
+- Backend rig (isolated copy, fresh SQLite, real SyncController push/pull with a real user token, real admin.invoice_show rendering): **23/23 checks** - prior credit invoice builds 5,000 dues; credit sale 2,000 with 500 paid stores and prints Previous 5,000 / Total 6,500; full-cash sale 1,000 for the same customer stores 6,500 / 6,500 and its rendered invoice PRINTS both dues lines with 6,500.00 (the cash case); brand-new customer cash sale stores real 0 / 0 and prints the lines with 0.00; walk-in invoice stores NULL and prints no dues lines; a payment re-push of the credit sale without snapshot keys leaves 5,000 / 6,500 untouched; pull returns the snapshots (and null for walk-in); re-rendering the first invoice after all later sales and the payment still shows 5,000.00 / 6,500.00; dues lines present in both panel views.
+- App side is static audit only (no Android SDK here): brace/paren/bracket balance 0 on all seven edited Kotlin files; the tier chain traced end to end (Pick -> fromName -> priceForTier(DISTRIBUTOR) = distributorPrice; clear -> revert + reprice); the generator's dues blocks confirmed conditioned only on snapshot presence and not-returned, never on payment status; held-cart hold/resume carries the new draft field.
+- The Android PDF path itself cannot run on this machine (no SDK), so the app receipt/PDF dues lines are verified by code audit; the panel document rendering of the same figures is rig-proven above.
+
+### What Asif must do (round 13)
+1. Pull and deploy the backend (ONE new migration: `2026_01_13_000000_add_dues_snapshot_to_invoices` - nullable previous_dues / total_dues on invoices).
+2. Rebuild the app in Android Studio (Room DB version 9; the migration runs automatically on first launch).
+3. Check: sell on credit to a saved customer with existing dues - the receipt shows Previous Dues and Total Dues; pay a bill in full cash for the same customer - the lines still show the old dues; a walk-in sale shows no dues lines; in POS, pick a Distributor customer and watch the tier and rates switch on their own, then clear the customer and watch them revert; open the Your Businesses sheet - the business row is one flat filled, outlined row.

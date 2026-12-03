@@ -42,6 +42,7 @@ import com.example.data.remote.ToggleTeamUserRequest
 import com.example.data.remote.toDto
 import com.example.data.remote.toEntity
 import com.example.data.remote.toEntityPair
+import com.example.ui.screens.computeCustomerStats
 import com.example.util.AppSecurityVault
 import com.example.util.SyncErrorMessages
 import kotlinx.coroutines.Dispatchers
@@ -671,7 +672,29 @@ class HassanAgroRepository(
         performedByName: String
     ): InvoiceWithItems {
         val now = System.currentTimeMillis()
+        // Customer dues snapshot (Round 13): for a sale linked to a saved
+        // customer, freeze the account standing onto the invoice BEFORE the
+        // new invoice is inserted, so the existing-invoice list below is
+        // exactly "immediately before this sale". The figure comes from
+        // computeCustomerStats - the very computation the Customers tab
+        // card shows (opening balance + balance_due of the customer's
+        // earlier non-returned invoices) - never a parallel formula.
+        // Walk-in sales (no customer linked, or the record is gone) keep
+        // null snapshots and print no dues lines.
+        var previousDues: Double? = invoice.previousDues
+        var totalDues: Double? = invoice.totalDues
+        if (invoice.customerId.isNotBlank() && previousDues == null) {
+            val customer = customerDao.getById(invoice.customerId)
+            if (customer != null && !customer.isDeleted && customer.businessId == invoice.businessId) {
+                val existingInvoices = invoiceDao.observeByBusiness(invoice.businessId).first()
+                val duesBefore = computeCustomerStats(customer, existingInvoices).second
+                previousDues = duesBefore
+                totalDues = duesBefore + invoice.balanceDue
+            }
+        }
         val stampedInvoice = invoice.copy(
+            previousDues = previousDues,
+            totalDues = totalDues,
             performedById = performedById,
             performedByName = performedByName,
             createdAt = now,

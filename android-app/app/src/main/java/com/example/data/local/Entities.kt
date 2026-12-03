@@ -246,6 +246,14 @@ data class InvoiceEntity(
     val paymentStatus: String = InvoicePaymentStatus.PAID.name,
     val amountPaid: Double = grandTotal,
     val balanceDue: Double = 0.0,
+    // Customer dues snapshot (Round 13), frozen at sale creation time:
+    // previousDues = the saved customer's outstanding balance immediately
+    // before this sale; totalDues = previousDues + this invoice's unpaid
+    // amount. Null for walk-in sales (no saved customer linked) and for
+    // invoices created before this feature - null means no dues lines
+    // are printed on the invoice document.
+    val previousDues: Double? = null,
+    val totalDues: Double? = null,
     val isReturned: Boolean = false,
     val notes: String = "",
     val proofImagePath: String? = null,

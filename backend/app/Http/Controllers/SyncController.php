@@ -109,6 +109,7 @@ class SyncController extends Controller
         $hasPricingRulesCol = Schema::hasColumn('businesses', 'pricing_rules_json');
         $hasCustomersTable = Schema::hasTable('customers');
         $hasInvoiceCustomerCol = Schema::hasColumn('invoices', 'customer_id');
+        $hasInvoiceDuesCols = Schema::hasColumn('invoices', 'previous_dues') && Schema::hasColumn('invoices', 'total_dues');
 
         $this->audit->ensureTablesExist();
         $this->vendorLedger->ensureTablesExist();
@@ -118,7 +119,7 @@ class SyncController extends Controller
         $hasPurchaseImportTables = Schema::hasTable('purchase_imports') && Schema::hasTable('purchase_import_items');
 
         DB::transaction(function () use (
-            $request, $serverTime, $user, $actor, $hasTaxPresetsCol, $hasPricingRulesCol, $hasCustomersTable, $hasInvoiceCustomerCol, $hasProductVendorCols, $hasProductCompanyPolicyCols, $hasPurchaseImportTables
+            $request, $serverTime, $user, $actor, $hasTaxPresetsCol, $hasPricingRulesCol, $hasCustomersTable, $hasInvoiceCustomerCol, $hasInvoiceDuesCols, $hasProductVendorCols, $hasProductCompanyPolicyCols, $hasPurchaseImportTables
         ) {
             foreach ($request->input('businesses', []) as $b) {
                 $bizId = (string) ($b['id'] ?? '');
@@ -382,6 +383,23 @@ class SyncController extends Controller
                 ];
                 if ($hasInvoiceCustomerCol) {
                     $invPayload['customer_id'] = (string) ($inv['customerId'] ?? '');
+                }
+                if ($hasInvoiceDuesCols) {
+                    // Customer dues snapshot (Round 13): written once by the
+                    // creating app at sale time and historical afterwards.
+                    // A later push that carries no snapshot (older app, or a
+                    // payment re-push) must never erase or rewrite it, so an
+                    // existing snapshot always wins over an absent one.
+                    $prevDues = (array_key_exists('previousDues', $inv) && $inv['previousDues'] !== null)
+                        ? (float) $inv['previousDues'] : null;
+                    $totDues = (array_key_exists('totalDues', $inv) && $inv['totalDues'] !== null)
+                        ? (float) $inv['totalDues'] : null;
+                    if ($existing && $prevDues === null && $existing->previous_dues !== null) {
+                        $prevDues = (float) $existing->previous_dues;
+                        $totDues = $existing->total_dues !== null ? (float) $existing->total_dues : null;
+                    }
+                    $invPayload['previous_dues'] = $prevDues;
+                    $invPayload['total_dues'] = $totDues;
                 }
 
                 DB::table('invoices')->updateOrInsert(['id' => $invId], $invPayload);
@@ -931,6 +949,7 @@ class SyncController extends Controller
 
         $this->vendorLedger->ensureTablesExist();
         $this->purchaseImports->ensureTablesExist();
+        $hasInvoiceDuesCols = Schema::hasColumn('invoices', 'previous_dues') && Schema::hasColumn('invoices', 'total_dues');
         $since = (int) $request->query('since', 0);
         $serverTime = $this->nowMs();
 
@@ -1038,7 +1057,7 @@ class SyncController extends Controller
             ? collect()
             : DB::table('invoice_items')->whereIn('invoice_id', $invoiceIds)->get()->groupBy('invoice_id');
 
-        $invoices = $invoiceRows->map(function ($inv) use ($itemsByInvoice) {
+        $invoices = $invoiceRows->map(function ($inv) use ($itemsByInvoice, $hasInvoiceDuesCols) {
             $items = ($itemsByInvoice[$inv->id] ?? collect())->map(fn ($it) => [
                 'id' => (string) $it->id,
                 'invoiceId' => (string) $it->invoice_id,
@@ -1071,6 +1090,8 @@ class SyncController extends Controller
                 'paymentStatus' => (string) ($inv->payment_status ?? 'PAID'),
                 'amountPaid' => (float) $inv->amount_paid,
                 'balanceDue' => (float) $inv->balance_due,
+                'previousDues' => $hasInvoiceDuesCols && $inv->previous_dues !== null ? (float) $inv->previous_dues : null,
+                'totalDues' => $hasInvoiceDuesCols && $inv->total_dues !== null ? (float) $inv->total_dues : null,
                 'isReturned' => (bool) $inv->is_returned,
                 'notes' => (string) ($inv->notes ?? ''),
                 'performedById' => (string) ($inv->performed_by_id ?? ''),

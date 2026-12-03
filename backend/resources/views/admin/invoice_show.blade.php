@@ -143,6 +143,10 @@
         @if($invoice->balance_due > 0 && !$invoice->is_returned)
             <div class="thermal-row" style="font-weight:800;"><span>BALANCE DUE</span><span>{{ $currency }} {{ number_format($invoice->balance_due, 2) }}</span></div>
         @endif
+        @if(!is_null($invoice->previous_dues ?? null) && !$invoice->is_returned)
+            <div class="thermal-row"><span>Previous Dues</span><span>{{ $currency }} {{ number_format($invoice->previous_dues, 2) }}</span></div>
+            <div class="thermal-row" style="font-weight:800;"><span>TOTAL DUES</span><span>{{ $currency }} {{ number_format($invoice->total_dues, 2) }}</span></div>
+        @endif
         <div class="thermal-dash"></div>
         <div style="text-align:center; font-size:10.5px; color:#4b5563;">
             <div>{{ $business->invoice_footer ?: 'Thank you for your business!' }}</div>
@@ -228,6 +232,10 @@
             <div style="display:flex; justify-content:space-between; padding:2px 0; font-size:12px;"><span style="color:#64748b;">Paid</span><span class="num">{{ $currency }} {{ number_format($invoice->amount_paid, 2) }}</span></div>
             @if($invoice->balance_due > 0 && !$invoice->is_returned)
                 <div style="display:flex; justify-content:space-between; padding:2px 0; font-size:12.5px; font-weight:800; color:#b91c1c;"><span>Balance Due</span><span class="num">{{ $currency }} {{ number_format($invoice->balance_due, 2) }}</span></div>
+            @endif
+            @if(!is_null($invoice->previous_dues ?? null) && !$invoice->is_returned)
+                <div style="display:flex; justify-content:space-between; padding:2px 0; font-size:12px;"><span style="color:#64748b;">Previous Dues</span><span class="num">{{ $currency }} {{ number_format($invoice->previous_dues, 2) }}</span></div>
+                <div style="display:flex; justify-content:space-between; padding:2px 0; font-size:12.5px; font-weight:800; color:#0f172a;"><span>Total Dues</span><span class="num">{{ $currency }} {{ number_format($invoice->total_dues, 2) }}</span></div>
             @endif
         </div>
 

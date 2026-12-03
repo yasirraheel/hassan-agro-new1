@@ -111,6 +111,11 @@ data class BillingDraftState(
     val customerEmail: String = "",
     val saveCustomerToDirectory: Boolean = false,
     val pricingTier: PricingTier = PricingTier.RETAIL,
+    // Tier that was selected before a saved customer was picked (Round 13).
+    // Picking a customer auto-switches pricingTier to the customer's own
+    // tier; clearing the customer restores this one. Null while no
+    // customer-pick is in effect.
+    val tierBeforeCustomerPick: PricingTier? = null,
     val cartLines: List<BillingCartLine> = emptyList(),
     val discountText: String = "",
     val taxEnabled: Boolean = false,
@@ -1337,6 +1342,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Billing & Invoicing ---
+
+    /**
+     * Round 13: after a picked customer is removed from the sale, restore
+     * the pricing tier that was selected before the pick (and reprice the
+     * cart back to it). No-op when no customer-pick tier switch is in
+     * effect. The cashier's manual tier choice (updateBillingTier) is
+     * never locked by any of this.
+     */
+    private fun BillingDraftState.revertTierAfterCustomerRemoved(): BillingDraftState {
+        val revertTo = tierBeforeCustomerPick ?: return this
+        val repriced = cartLines.map { line ->
+            line.copy(unitPrice = line.product.priceForTier(revertTo))
+        }
+        return copy(
+            pricingTier = revertTo,
+            cartLines = repriced,
+            tierBeforeCustomerPick = null
+        )
+    }
+
     fun selectBillingCustomer(customer: CustomerEntity?) {
         if (customer == null) {
             _billingDraft.update {
@@ -1346,10 +1371,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     customerPhone = "",
                     customerEmail = "",
                     saveCustomerToDirectory = false
-                )
+                ).revertTierAfterCustomerRemoved()
             }
             return
         }
+        // Auto pricing tier: picking a saved customer switches the POS tier
+        // to the customer's registered tier and reprices the cart at once.
+        // The tier in effect before the FIRST pick of this sale is kept so
+        // clearing the customer can restore it; picking a second customer
+        // without clearing does not overwrite that saved tier.
         val preferredTier = PricingTier.fromName(customer.pricingTier)
         _billingDraft.update { draft ->
             val repriced = draft.cartLines.map { line ->
@@ -1362,7 +1392,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 customerEmail = customer.email,
                 saveCustomerToDirectory = false,
                 pricingTier = preferredTier,
-                cartLines = repriced
+                cartLines = repriced,
+                tierBeforeCustomerPick = if (draft.customerId.isBlank()) {
+                    draft.pricingTier
+                } else {
+                    draft.tierBeforeCustomerPick
+                }
             )
         }
     }
@@ -1379,12 +1414,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 ""
             }
-            draft.copy(
+            var updated = draft.copy(
                 customerId = keepCustomerId,
                 customerName = name,
                 customerPhone = phone,
                 customerEmail = email
             )
+            // Typing over the picked customer's name unlinks the customer;
+            // that is a removal too, so the pre-pick tier comes back.
+            if (draft.customerId.isNotBlank() && keepCustomerId.isBlank()) {
+                updated = updated.revertTierAfterCustomerRemoved()
+            }
+            updated
         }
     }
 

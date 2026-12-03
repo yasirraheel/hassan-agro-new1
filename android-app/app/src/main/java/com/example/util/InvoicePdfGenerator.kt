@@ -91,6 +91,7 @@ object InvoicePdfGenerator {
         if (invoice.discountAmount > 0.0) estimatedHeight += 12f
         if (invoice.taxEnabled && invoice.taxRatePercent > 0.0) estimatedHeight += 12f
         if (invoice.balanceDue > 0.01 && !invoice.isReturned) estimatedHeight += 14f
+        if (invoice.previousDues != null && !invoice.isReturned) estimatedHeight += 24f
         if (invoice.notes.isNotBlank()) estimatedHeight += 16f
         return estimatedHeight.coerceAtLeast(280f).toInt()
     }
@@ -355,6 +356,20 @@ object InvoicePdfGenerator {
             y += 12f
         }
 
+        // Customer dues snapshot (Round 13): the account standing frozen at
+        // sale time - previous dues before this sale, and total dues after
+        // it. Printed only when the sale was linked to a saved customer.
+        val snapPrevDues = invoice.previousDues
+        val snapTotalDues = invoice.totalDues
+        if (snapPrevDues != null && snapTotalDues != null && !invoice.isReturned) {
+            canvas.drawText("Previous Dues", pad, y, monoMuted)
+            canvas.drawText(docPkr(snapPrevDues, currency), rightX, y, monoRight)
+            y += 11f
+            canvas.drawText("TOTAL DUES", pad, y, monoBold)
+            canvas.drawText(docPkr(snapTotalDues, currency), rightX, y, monoBoldRight)
+            y += 12f
+        }
+
         if (invoice.notes.isNotBlank()) {
             canvas.drawText("Note: ${invoice.notes.take(30)}", pad, y, monoMuted)
             y += 11f
@@ -419,6 +434,7 @@ object InvoicePdfGenerator {
         if (invoice.discountAmount > 0.0) dynamicHeight += 15f
         if (invoice.taxEnabled && invoice.taxRatePercent > 0.0) dynamicHeight += 15f
         if (invoice.balanceDue > 0.01 && !invoice.isReturned) dynamicHeight += 16f
+        if (invoice.previousDues != null && !invoice.isReturned) dynamicHeight += 29f
         if (invoice.notes.isNotBlank()) dynamicHeight += 20f
         val pageHeight = dynamicHeight.coerceIn(300f, 1400f).toInt()
 
@@ -656,6 +672,19 @@ object InvoicePdfGenerator {
             val duePaint = Paint(rightBoldPaint).apply { color = theme.negativeAndroidColorInt() }
             canvas.drawText("Balance Due", sumLeft, y, Paint(boldPaint).apply { color = theme.negativeAndroidColorInt() })
             canvas.drawText(docPkr(invoice.balanceDue, currency), colAmtX, y, duePaint)
+        }
+
+        // Customer dues snapshot (Round 13): frozen at sale time, same
+        // figures the panel invoice prints. Saved customers only.
+        val snapPrevDuesA4 = invoice.previousDues
+        val snapTotalDuesA4 = invoice.totalDues
+        if (snapPrevDuesA4 != null && snapTotalDuesA4 != null && !invoice.isReturned) {
+            y += 14.5f
+            canvas.drawText("Previous Dues", sumLeft, y, mutedPaint)
+            canvas.drawText(docPkr(snapPrevDuesA4, currency), colAmtX, y, rightBodyPaint)
+            y += 14.5f
+            canvas.drawText("Total Dues", sumLeft, y, boldPaint)
+            canvas.drawText(docPkr(snapTotalDuesA4, currency), colAmtX, y, rightBoldPaint)
         }
 
         if (invoice.notes.isNotBlank()) {
