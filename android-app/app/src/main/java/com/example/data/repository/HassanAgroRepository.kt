@@ -7,6 +7,7 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.AuthSession
 import com.example.data.local.BusinessEntity
 import com.example.data.local.CustomerEntity
+import com.example.data.local.ExpenseCategory
 import com.example.data.local.ExpenseEntity
 import com.example.data.local.InvoiceEntity
 import com.example.data.local.InvoiceItemEntity
@@ -15,6 +16,10 @@ import com.example.data.local.InvoiceWithItems
 import com.example.data.local.MonthlyTotalRow
 import com.example.data.local.PreferencesStore
 import com.example.data.local.ProductEntity
+import com.example.data.local.PurchaseImportEntity
+import com.example.data.local.PurchaseImportItemEntity
+import com.example.data.local.PurchaseImportItemStatus
+import com.example.data.local.PurchaseImportStatus
 import com.example.data.local.ServerSyncConfig
 import com.example.data.local.StockReturnEntity
 import com.example.data.local.StockReturnSettlementMode
@@ -56,6 +61,18 @@ data class SyncResult(
     val unauthorized: Boolean = false
 )
 
+data class PurchaseImportCsvRow(
+    val productName: String = "",
+    val packSize: String = "",
+    val brand: String = "",
+    val company: String = "",
+    val batchNumber: String = "",
+    val quantity: Int = 0,
+    val value: Double = 0.0,
+    val policy: String = "",
+    val vendorName: String = ""
+)
+
 data class AuthActionResult(
     val success: Boolean,
     val message: String,
@@ -77,6 +94,8 @@ class HassanAgroRepository(
     private val vendorDao = db.vendorDao()
     private val vendorTransactionDao = db.vendorTransactionDao()
     private val stockReturnDao = db.stockReturnDao()
+    private val purchaseImportDao = db.purchaseImportDao()
+    private val purchaseImportItemDao = db.purchaseImportItemDao()
 
     val businessesFlow: Flow<List<BusinessEntity>> = businessDao.observeBusinesses()
     val activeBusinessIdFlow: Flow<String> = prefs.activeBusinessIdFlow
@@ -114,12 +133,18 @@ class HassanAgroRepository(
         expenseDao.observePendingCount()
     ) { b, c, p, i, e -> b + c + p + i + e }
 
-    val pendingSyncCountFlow: Flow<Int> = combine(
-        corePendingCountFlow,
+    private val vendorPendingCountFlow: Flow<Int> = combine(
         vendorDao.observePendingCount(),
         vendorTransactionDao.observePendingCount(),
-        stockReturnDao.observePendingCount()
-    ) { core, v, vt, sr -> core + v + vt + sr }
+        stockReturnDao.observePendingCount(),
+        purchaseImportDao.observePendingCount(),
+        purchaseImportItemDao.observePendingCount()
+    ) { v, vt, sr, pi, pii -> v + vt + sr + pi + pii }
+
+    val pendingSyncCountFlow: Flow<Int> = combine(
+        corePendingCountFlow,
+        vendorPendingCountFlow
+    ) { core, vendorSide -> core + vendorSide }
 
     fun observeCustomers(businessId: String): Flow<List<CustomerEntity>> =
         customerDao.observeByBusiness(businessId)
@@ -141,6 +166,26 @@ class HassanAgroRepository(
 
     fun observeStockReturns(businessId: String): Flow<List<StockReturnEntity>> =
         stockReturnDao.observeByBusiness(businessId)
+
+    fun observePurchaseImports(businessId: String): Flow<List<PurchaseImportEntity>> =
+        purchaseImportDao.observeByBusiness(businessId)
+
+    fun observePurchaseImportItems(businessId: String): Flow<List<PurchaseImportItemEntity>> =
+        purchaseImportItemDao.observeByBusiness(businessId)
+
+    suspend fun getPurchaseImportItemById(itemId: String): PurchaseImportItemEntity? =
+        purchaseImportItemDao.getById(itemId)
+
+    suspend fun readCsvTextFromUri(uri: Uri): String? =
+        withContext(Dispatchers.IO) {
+            try {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    input.bufferedReader(Charsets.UTF_8).readText()
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
 
     fun observeMonthlySalesTotals(businessId: String, sinceMillis: Long): Flow<List<MonthlyTotalRow>> =
         invoiceDao.observeMonthlySalesTotals(businessId, sinceMillis)
@@ -181,6 +226,8 @@ class HassanAgroRepository(
             invoiceDao.deleteAllItems()
             invoiceDao.deleteAll()
             expenseDao.deleteAll()
+            purchaseImportItemDao.deleteAll()
+            purchaseImportDao.deleteAll()
             stockReturnDao.deleteAll()
             vendorTransactionDao.deleteAll()
             vendorDao.deleteAll()
@@ -450,6 +497,8 @@ class HassanAgroRepository(
             localCleared += vendorDao.softDeleteByBusiness(businessId, now, actorId, actorName, syncStatus)
             localCleared += vendorTransactionDao.softDeleteByBusiness(businessId, now, actorId, actorName, syncStatus)
             localCleared += stockReturnDao.softDeleteByBusiness(businessId, now, actorId, actorName, syncStatus)
+            localCleared += purchaseImportDao.softDeleteByBusiness(businessId, now, actorId, actorName, syncStatus)
+            localCleared += purchaseImportItemDao.softDeleteByBusiness(businessId, now, actorId, actorName, syncStatus)
         }
 
         val finalMsg = when {
@@ -1038,6 +1087,448 @@ class HassanAgroRepository(
         }
     }
 
+    // ---------- CSV Purchase Imports (Draft / Approve) ----------
+
+    /**
+     * Recomputes a purchase import's status from its live (non-deleted) items:
+     * all APPROVED -> COMPLETED, some APPROVED -> PARTIAL, none -> DRAFT.
+     * Only writes the import row when the status actually changes.
+     */
+    private suspend fun recomputePurchaseImportStatus(importId: String) {
+        val purchaseImport = purchaseImportDao.getById(importId) ?: return
+        if (purchaseImport.isDeleted) return
+        val items = purchaseImportItemDao.getByImport(importId)
+        val approvedCount = items.count {
+            it.status.equals(PurchaseImportItemStatus.APPROVED.name, ignoreCase = true)
+        }
+        val newStatus = when {
+            items.isNotEmpty() && approvedCount == items.size -> PurchaseImportStatus.COMPLETED.name
+            approvedCount > 0 -> PurchaseImportStatus.PARTIAL.name
+            else -> PurchaseImportStatus.DRAFT.name
+        }
+        if (!newStatus.equals(purchaseImport.status, ignoreCase = true)) {
+            purchaseImportDao.upsert(
+                purchaseImport.copy(
+                    status = newStatus,
+                    updatedAt = System.currentTimeMillis(),
+                    syncStatus = SyncStatus.PENDING.name
+                )
+            )
+        }
+    }
+
+    /**
+     * Creates a DRAFT purchase import plus one PENDING item per valid CSV row.
+     * Resolves the vendor by case-insensitive name match inside the business;
+     * creates the vendor (opening balance 0) when the name is non-blank and unknown.
+     * Rows with a blank product name or quantity <= 0 are skipped.
+     */
+    suspend fun createPurchaseImportDraft(
+        businessId: String,
+        vendorName: String,
+        sourceLabel: String,
+        rows: List<PurchaseImportCsvRow>,
+        performedById: String,
+        performedByName: String
+    ): PurchaseImportEntity? {
+        val validRows = rows.filter { it.productName.isNotBlank() && it.quantity > 0 }
+        if (validRows.isEmpty()) return null
+        return db.withTransaction {
+            val now = System.currentTimeMillis()
+            val cleanVendorName = vendorName.trim()
+            val resolvedVendor = if (cleanVendorName.isNotBlank()) {
+                vendorDao.getActiveByBusiness(businessId)
+                    .firstOrNull { it.name.equals(cleanVendorName, ignoreCase = true) }
+                    ?: VendorEntity(
+                        businessId = businessId,
+                        name = cleanVendorName,
+                        openingBalance = 0.0,
+                        notes = "Auto-created from CSV purchase import",
+                        performedById = performedById,
+                        performedByName = performedByName,
+                        createdAt = now,
+                        updatedAt = now,
+                        syncStatus = SyncStatus.PENDING.name
+                    ).also { vendorDao.upsert(it) }
+            } else {
+                null
+            }
+
+            val purchaseImport = PurchaseImportEntity(
+                businessId = businessId,
+                vendorId = resolvedVendor?.id.orEmpty(),
+                vendorName = resolvedVendor?.name ?: cleanVendorName,
+                sourceLabel = sourceLabel.trim(),
+                status = PurchaseImportStatus.DRAFT.name,
+                performedById = performedById,
+                performedByName = performedByName,
+                createdAt = now,
+                updatedAt = now,
+                syncStatus = SyncStatus.PENDING.name
+            )
+            purchaseImportDao.upsert(purchaseImport)
+
+            validRows.forEachIndexed { index, row ->
+                val costPerUnit = if (row.quantity > 0) {
+                    VendorLedgerMath.round2(row.value / row.quantity)
+                } else {
+                    0.0
+                }
+                purchaseImportItemDao.upsert(
+                    PurchaseImportItemEntity(
+                        importId = purchaseImport.id,
+                        businessId = businessId,
+                        productName = row.productName.trim(),
+                        packSize = row.packSize.trim(),
+                        brand = row.brand.trim(),
+                        company = row.company.trim(),
+                        batchNumber = row.batchNumber.trim(),
+                        quantity = row.quantity,
+                        value = VendorLedgerMath.round2(row.value),
+                        costPerUnit = costPerUnit,
+                        policy = row.policy.trim(),
+                        status = PurchaseImportItemStatus.PENDING.name,
+                        performedById = performedById,
+                        performedByName = performedByName,
+                        createdAt = now + index,
+                        updatedAt = now + index,
+                        syncStatus = SyncStatus.PENDING.name
+                    )
+                )
+            }
+            purchaseImport
+        }
+    }
+
+    /**
+     * Approves one PENDING purchase import item exactly once inside a DB transaction
+     * (mirrors approveStockReturn):
+     * - Finds the matching product (same business, name + pack size + batch) and adds
+     *   stock, or creates the product when there is no match.
+     * - Logs a "Stock Purchase" expense settled via the vendor balance.
+     * - Posts a STOCK_PURCHASE vendor transaction (-value) guarded against duplicates
+     *   by referenceId == itemId + type, so the vendor payable grows by the item value.
+     * - Marks the item APPROVED and recomputes the parent import status.
+     */
+    suspend fun approvePurchaseImportItem(
+        itemId: String,
+        performedById: String,
+        performedByName: String
+    ): Result<PurchaseImportItemEntity> {
+        return try {
+            val approvedItem = db.withTransaction {
+                val item = purchaseImportItemDao.getById(itemId)
+                    ?: throw IllegalStateException("Purchase import item not found")
+                if (item.isDeleted) {
+                    throw IllegalStateException("This purchase import item has been deleted")
+                }
+                if (!item.status.equals(PurchaseImportItemStatus.PENDING.name, ignoreCase = true)) {
+                    throw IllegalStateException("This purchase import item has already been approved")
+                }
+                val purchaseImport = purchaseImportDao.getById(item.importId)
+                    ?: throw IllegalStateException("Purchase import draft not found")
+                val now = System.currentTimeMillis()
+                val vendorId = purchaseImport.vendorId
+                val vendorName = purchaseImport.vendorName
+
+                // 1. Product: match on name + pack size + batch inside the business
+                val matchingProduct = productDao.getActiveByBusiness(item.businessId)
+                    .firstOrNull { product ->
+                        product.name == item.productName.trim() &&
+                            product.packSize == item.packSize.trim() &&
+                            product.batchNumber == item.batchNumber.trim()
+                    }
+                val resolvedProduct = if (matchingProduct != null) {
+                    matchingProduct.copy(
+                        stockQty = matchingProduct.stockQty + item.quantity,
+                        purchasePrice = if (item.costPerUnit > 0.0) item.costPerUnit else matchingProduct.purchasePrice,
+                        vendorId = if (vendorId.isNotBlank()) vendorId else matchingProduct.vendorId,
+                        vendorName = if (vendorId.isNotBlank()) vendorName else matchingProduct.vendorName,
+                        brand = if (matchingProduct.brand.isBlank()) item.brand.trim() else matchingProduct.brand,
+                        company = if (matchingProduct.company.isBlank()) item.company.trim() else matchingProduct.company,
+                        policy = if (matchingProduct.policy.isBlank()) item.policy.trim() else matchingProduct.policy,
+                        performedById = performedById,
+                        performedByName = performedByName,
+                        updatedAt = now,
+                        syncStatus = SyncStatus.PENDING.name
+                    )
+                } else {
+                    ProductEntity(
+                        businessId = item.businessId,
+                        name = item.productName.trim(),
+                        brand = item.brand.trim(),
+                        company = item.company.trim(),
+                        policy = item.policy.trim(),
+                        vendorId = vendorId,
+                        vendorName = vendorName,
+                        category = "General",
+                        packSize = item.packSize.trim(),
+                        batchNumber = item.batchNumber.trim(),
+                        expiryDateMillis = 0L,
+                        stockQty = item.quantity,
+                        lowStockThreshold = 10,
+                        purchasePrice = item.costPerUnit,
+                        mrpPrice = 0.0,
+                        distributorPrice = 0.0,
+                        wholesalerPrice = 0.0,
+                        retailPrice = 0.0,
+                        performedById = performedById,
+                        performedByName = performedByName,
+                        updatedAt = now,
+                        syncStatus = SyncStatus.PENDING.name
+                    )
+                }
+                productDao.upsert(resolvedProduct)
+
+                // 2. Expense settled via the vendor balance
+                val expense = ExpenseEntity(
+                    businessId = item.businessId,
+                    title = "Stock Purchase: ${item.productName.trim()}",
+                    category = ExpenseCategory.STOCK_PURCHASE.label,
+                    amount = item.value,
+                    paymentMethod = "Vendor Account",
+                    payee = vendorName.ifBlank { item.brand.trim() },
+                    notes = "${item.quantity} units x ${item.costPerUnit} (Settled via Vendor Balance) · CSV Import",
+                    performedById = performedById,
+                    performedByName = performedByName,
+                    expenseDateMillis = now,
+                    updatedAt = now,
+                    syncStatus = SyncStatus.PENDING.name
+                )
+                expenseDao.upsert(expense)
+
+                // 3. Vendor ledger entry (duplicate-guarded, mirrors approveStockReturn)
+                var vendorTransactionId = ""
+                if (vendorId.isNotBlank() && item.value > 0.0) {
+                    val alreadyLogged = vendorTransactionDao.findByReferenceAndType(
+                        item.id,
+                        VendorTransactionType.STOCK_PURCHASE.name
+                    )
+                    if (alreadyLogged == null) {
+                        val tx = VendorTransactionEntity(
+                            businessId = item.businessId,
+                            vendorId = vendorId,
+                            vendorName = vendorName,
+                            type = VendorTransactionType.STOCK_PURCHASE.name,
+                            amount = item.value,
+                            signedAmount = -item.value,
+                            paymentMethod = "Vendor Account",
+                            referenceId = item.id,
+                            referenceLabel = "${item.productName.trim()} (+${item.quantity})",
+                            notes = "Approved CSV purchase import line",
+                            performedById = performedById,
+                            performedByName = performedByName,
+                            transactionDateMillis = now,
+                            updatedAt = now,
+                            syncStatus = SyncStatus.PENDING.name
+                        )
+                        vendorTransactionDao.upsert(tx)
+                        vendorTransactionId = tx.id
+                    } else {
+                        vendorTransactionId = alreadyLogged.id
+                    }
+                }
+
+                // 4. Mark the item APPROVED
+                val approved = item.copy(
+                    status = PurchaseImportItemStatus.APPROVED.name,
+                    productId = resolvedProduct.id,
+                    expenseId = expense.id,
+                    vendorTransactionId = vendorTransactionId,
+                    approvedById = performedById,
+                    approvedByName = performedByName,
+                    approvedAtMillis = now,
+                    updatedAt = now,
+                    syncStatus = SyncStatus.PENDING.name
+                )
+                purchaseImportItemDao.upsert(approved)
+                approved
+            }
+            recomputePurchaseImportStatus(approvedItem.importId)
+            Result.success(approvedItem)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /** Approves every PENDING item of an import, in createdAt order. */
+    suspend fun approveAllPurchaseImportItems(
+        importId: String,
+        performedById: String,
+        performedByName: String
+    ): Result<Int> {
+        return try {
+            val pendingItems = purchaseImportItemDao.getByImport(importId)
+                .filter { it.status.equals(PurchaseImportItemStatus.PENDING.name, ignoreCase = true) }
+                .sortedBy { it.createdAt }
+            var approvedCount = 0
+            for (item in pendingItems) {
+                val result = approvePurchaseImportItem(item.id, performedById, performedByName)
+                if (result.isSuccess) approvedCount++
+            }
+            Result.success(approvedCount)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /** Adds a new PENDING item to an import draft and recomputes the import status. */
+    suspend fun addPurchaseImportItem(
+        item: PurchaseImportItemEntity,
+        performedById: String,
+        performedByName: String
+    ): Result<PurchaseImportItemEntity> {
+        return try {
+            val purchaseImport = purchaseImportDao.getById(item.importId)
+                ?: return Result.failure(IllegalStateException("Purchase import draft not found"))
+            if (purchaseImport.isDeleted) {
+                return Result.failure(IllegalStateException("This purchase import draft has been deleted"))
+            }
+            if (item.productName.isBlank()) {
+                return Result.failure(IllegalArgumentException("Please enter the product name"))
+            }
+            if (item.quantity <= 0) {
+                return Result.failure(IllegalArgumentException("Quantity must be greater than 0"))
+            }
+            val now = System.currentTimeMillis()
+            val costPerUnit = if (item.quantity > 0) {
+                VendorLedgerMath.round2(item.value / item.quantity)
+            } else {
+                0.0
+            }
+            val created = item.copy(
+                businessId = purchaseImport.businessId,
+                productName = item.productName.trim(),
+                packSize = item.packSize.trim(),
+                brand = item.brand.trim(),
+                company = item.company.trim(),
+                batchNumber = item.batchNumber.trim(),
+                value = VendorLedgerMath.round2(item.value),
+                costPerUnit = costPerUnit,
+                policy = item.policy.trim(),
+                status = PurchaseImportItemStatus.PENDING.name,
+                productId = "",
+                expenseId = "",
+                vendorTransactionId = "",
+                approvedById = "",
+                approvedByName = "",
+                approvedAtMillis = 0L,
+                performedById = performedById,
+                performedByName = performedByName,
+                createdAt = now,
+                updatedAt = now,
+                isDeleted = false,
+                syncStatus = SyncStatus.PENDING.name
+            )
+            purchaseImportItemDao.upsert(created)
+            recomputePurchaseImportStatus(item.importId)
+            Result.success(created)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /** Edits a PENDING item only; cost per unit is recomputed from quantity/value. */
+    suspend fun updatePurchaseImportItem(
+        item: PurchaseImportItemEntity,
+        performedById: String,
+        performedByName: String
+    ): Result<PurchaseImportItemEntity> {
+        return try {
+            val existing = purchaseImportItemDao.getById(item.id)
+                ?: return Result.failure(IllegalStateException("Purchase import item not found"))
+            if (existing.isDeleted) {
+                return Result.failure(IllegalStateException("This purchase import item has been deleted"))
+            }
+            if (!existing.status.equals(PurchaseImportItemStatus.PENDING.name, ignoreCase = true)) {
+                return Result.failure(IllegalStateException("Only pending items can be edited"))
+            }
+            if (item.productName.isBlank()) {
+                return Result.failure(IllegalArgumentException("Please enter the product name"))
+            }
+            if (item.quantity <= 0) {
+                return Result.failure(IllegalArgumentException("Quantity must be greater than 0"))
+            }
+            val costPerUnit = if (item.quantity > 0) {
+                VendorLedgerMath.round2(item.value / item.quantity)
+            } else {
+                0.0
+            }
+            val updated = existing.copy(
+                productName = item.productName.trim(),
+                packSize = item.packSize.trim(),
+                brand = item.brand.trim(),
+                company = item.company.trim(),
+                batchNumber = item.batchNumber.trim(),
+                quantity = item.quantity,
+                value = VendorLedgerMath.round2(item.value),
+                costPerUnit = costPerUnit,
+                policy = item.policy.trim(),
+                performedById = performedById,
+                performedByName = performedByName,
+                updatedAt = System.currentTimeMillis(),
+                syncStatus = SyncStatus.PENDING.name
+            )
+            purchaseImportItemDao.upsert(updated)
+            recomputePurchaseImportStatus(existing.importId)
+            Result.success(updated)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /** Soft-deletes a PENDING item only, then recomputes the import status. */
+    suspend fun deletePurchaseImportItem(
+        itemId: String,
+        performedById: String = "",
+        performedByName: String = ""
+    ): Result<Unit> {
+        return try {
+            val existing = purchaseImportItemDao.getById(itemId)
+                ?: return Result.failure(IllegalStateException("Purchase import item not found"))
+            if (!existing.status.equals(PurchaseImportItemStatus.PENDING.name, ignoreCase = true)) {
+                return Result.failure(IllegalStateException("Only pending items can be deleted"))
+            }
+            purchaseImportItemDao.softDelete(
+                id = itemId,
+                performedById = performedById,
+                performedByName = performedByName
+            )
+            recomputePurchaseImportStatus(existing.importId)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Soft-deletes an import draft and all of its items.
+     * Never touches products, expenses or vendor transactions created by approvals.
+     */
+    suspend fun deletePurchaseImport(
+        importId: String,
+        performedById: String = "",
+        performedByName: String = ""
+    ) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            purchaseImportItemDao.getByImport(importId).forEach { item ->
+                purchaseImportItemDao.softDelete(
+                    id = item.id,
+                    timestamp = now,
+                    performedById = performedById,
+                    performedByName = performedByName
+                )
+            }
+            purchaseImportDao.softDelete(
+                id = importId,
+                timestamp = now,
+                performedById = performedById,
+                performedByName = performedByName
+            )
+        }
+    }
+
     suspend fun setAutoSyncEnabled(enabled: Boolean) {
         prefs.setAutoSyncEnabled(enabled)
     }
@@ -1069,10 +1560,13 @@ class HassanAgroRepository(
             val pendingVendors = vendorDao.getPendingSync()
             val pendingVendorTransactions = vendorTransactionDao.getPendingSync()
             val pendingStockReturns = stockReturnDao.getPendingSync()
+            val pendingPurchaseImports = purchaseImportDao.getPendingSync()
+            val pendingPurchaseImportItems = purchaseImportItemDao.getPendingSync()
 
             val totalToPush = pendingBusinesses.size + pendingCustomers.size + pendingProducts.size +
                 pendingInvoices.size + pendingExpenses.size + pendingVendors.size +
-                pendingVendorTransactions.size + pendingStockReturns.size
+                pendingVendorTransactions.size + pendingStockReturns.size +
+                pendingPurchaseImports.size + pendingPurchaseImportItems.size
 
             if (totalToPush > 0) {
                 val pushResp = api.pushSync(
@@ -1085,7 +1579,9 @@ class HassanAgroRepository(
                         expenses = pendingExpenses.map { it.toDto() },
                         vendors = pendingVendors.map { it.toDto() },
                         vendorTransactions = pendingVendorTransactions.map { it.toDto() },
-                        stockReturns = pendingStockReturns.map { it.toDto() }
+                        stockReturns = pendingStockReturns.map { it.toDto() },
+                        purchaseImports = pendingPurchaseImports.map { it.toDto() },
+                        purchaseImportItems = pendingPurchaseImportItems.map { it.toDto() }
                     )
                 )
                 if (!pushResp.accepted) {
@@ -1102,6 +1598,8 @@ class HassanAgroRepository(
                 if (pendingVendors.isNotEmpty()) vendorDao.markSynced(pendingVendors.map { it.id })
                 if (pendingVendorTransactions.isNotEmpty()) vendorTransactionDao.markSynced(pendingVendorTransactions.map { it.id })
                 if (pendingStockReturns.isNotEmpty()) stockReturnDao.markSynced(pendingStockReturns.map { it.id })
+                if (pendingPurchaseImports.isNotEmpty()) purchaseImportDao.markSynced(pendingPurchaseImports.map { it.id })
+                if (pendingPurchaseImportItems.isNotEmpty()) purchaseImportItemDao.markSynced(pendingPurchaseImportItems.map { it.id })
             }
 
             // 2. Pull remote changes since last sync
@@ -1167,6 +1665,20 @@ class HassanAgroRepository(
                                 existingSettlementProofPath = local?.settlementProofImagePath
                             )
                         )
+                        pulled++
+                    }
+                }
+                pullResp.purchaseImports.forEach { dto ->
+                    val local = purchaseImportDao.getById(dto.id)
+                    if (local == null || dto.updatedAt >= local.updatedAt) {
+                        purchaseImportDao.upsert(dto.toEntity())
+                        pulled++
+                    }
+                }
+                pullResp.purchaseImportItems.forEach { dto ->
+                    val local = purchaseImportItemDao.getById(dto.id)
+                    if (local == null || dto.updatedAt >= local.updatedAt) {
+                        purchaseImportItemDao.upsert(dto.toEntity())
                         pulled++
                     }
                 }

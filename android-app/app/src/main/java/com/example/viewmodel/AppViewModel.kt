@@ -21,6 +21,8 @@ import com.example.data.local.PreferencesStore
 import com.example.data.local.PricingTier
 import com.example.data.local.ExpenseCategory
 import com.example.data.local.ProductEntity
+import com.example.data.local.PurchaseImportEntity
+import com.example.data.local.PurchaseImportItemEntity
 import com.example.data.local.ServerSyncConfig
 import com.example.data.local.StockReturnEntity
 import com.example.data.local.StockReturnSettlementMode
@@ -34,7 +36,9 @@ import com.example.data.remote.TeamPermissionItemDto
 import com.example.data.remote.TeamRoleDto
 import com.example.data.remote.TeamUserDto
 import com.example.data.repository.HassanAgroRepository
+import com.example.data.repository.PurchaseImportCsvRow
 import com.example.util.CsvExporter
+import com.example.util.CsvPurchaseParser
 import com.example.util.DashboardPeriod
 import com.example.util.Formatters
 import com.example.util.InvoicePdfGenerator
@@ -288,6 +292,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val stockReturns: StateFlow<List<StockReturnEntity>> = activeBusiness
         .flatMapLatest { repository.observeStockReturns(it.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val purchaseImports: StateFlow<List<PurchaseImportEntity>> = activeBusiness
+        .flatMapLatest { repository.observePurchaseImports(it.id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val purchaseImportItems: StateFlow<List<PurchaseImportItemEntity>> = activeBusiness
+        .flatMapLatest { repository.observePurchaseImportItems(it.id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val expenses: StateFlow<List<ExpenseEntity>> = activeBusiness
@@ -1171,6 +1183,178 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     emitMessage(err.message ?: "Could not reject stock return")
                 }
             )
+        }
+    }
+
+    // --- CSV Purchase Imports (Draft / Approve) ---
+
+    /**
+     * Reads a picked CSV file (same contentResolver pattern as proof images),
+     * parses it and creates one DRAFT purchase import per vendor.
+     */
+    fun importPurchaseCsv(uri: Uri) {
+        viewModelScope.launch {
+            val text = repository.readCsvTextFromUri(uri)
+            if (text.isNullOrBlank()) {
+                emitMessage("Could not read the selected CSV file")
+                return@launch
+            }
+            val rows = CsvPurchaseParser.parse(text)
+            if (rows.isEmpty()) {
+                emitMessage("No valid product rows found in this CSV file")
+                return@launch
+            }
+            val sourceLabel = uri.lastPathSegment
+                ?.substringAfterLast('/')
+                ?.substringAfterLast("%2F")
+                ?.ifBlank { "CSV Import" }
+                ?: "CSV Import"
+            importPurchaseCsvRows(sourceLabel, rows)
+        }
+    }
+
+    /** Groups parsed CSV rows by vendor name and creates one draft per vendor. */
+    fun importPurchaseCsvRows(sourceLabel: String, rows: List<PurchaseImportCsvRow>) {
+        viewModelScope.launch {
+            val business = activeBusiness.value
+            val actor = authSession.value
+            val grouped = rows.groupBy { it.vendorName.trim() }
+            var draftCount = 0
+            var itemCount = 0
+            grouped.forEach { (vendorName, vendorRows) ->
+                val created = repository.createPurchaseImportDraft(
+                    businessId = business.id,
+                    vendorName = vendorName,
+                    sourceLabel = sourceLabel,
+                    rows = vendorRows,
+                    performedById = actor.userId,
+                    performedByName = actor.userName
+                )
+                if (created != null) {
+                    draftCount++
+                    itemCount += vendorRows.count { it.productName.isNotBlank() && it.quantity > 0 }
+                }
+            }
+            if (draftCount > 0) {
+                emitMessage("Imported $itemCount item(s) into $draftCount draft(s). Review and approve from Inventory > Imports.")
+                triggerAutoSyncIfEnabled()
+            } else {
+                emitMessage("No valid product rows found in this CSV file")
+            }
+        }
+    }
+
+    fun approvePurchaseImportItem(itemId: String) {
+        viewModelScope.launch {
+            val actor = authSession.value
+            val result = repository.approvePurchaseImportItem(
+                itemId = itemId,
+                performedById = actor.userId,
+                performedByName = actor.userName
+            )
+            result.fold(
+                onSuccess = { item ->
+                    val currency = activeBusiness.value.resolvedCurrency()
+                    emitMessage(
+                        "Approved ${item.productName}: +${item.quantity} in stock, ${Formatters.formatPkr(item.value, currency)} on vendor account"
+                    )
+                    triggerAutoSyncIfEnabled()
+                },
+                onFailure = { err ->
+                    emitMessage(err.message ?: "Could not approve purchase import item")
+                }
+            )
+        }
+    }
+
+    fun approveAllPurchaseImportItems(importId: String) {
+        viewModelScope.launch {
+            val actor = authSession.value
+            val result = repository.approveAllPurchaseImportItems(
+                importId = importId,
+                performedById = actor.userId,
+                performedByName = actor.userName
+            )
+            result.fold(
+                onSuccess = { count ->
+                    if (count > 0) {
+                        emitMessage("Approved $count purchase import item(s)")
+                        triggerAutoSyncIfEnabled()
+                    } else {
+                        emitMessage("No pending items to approve")
+                    }
+                },
+                onFailure = { err ->
+                    emitMessage(err.message ?: "Could not approve purchase import items")
+                }
+            )
+        }
+    }
+
+    /** Saves an import item: a new item (unknown id) is added, an existing PENDING item is updated. */
+    fun savePurchaseImportItem(importId: String, item: PurchaseImportItemEntity?) {
+        if (item == null) {
+            emitMessage("Nothing to save")
+            return
+        }
+        viewModelScope.launch {
+            val actor = authSession.value
+            val existing = repository.getPurchaseImportItemById(item.id)
+            val result = if (existing == null) {
+                repository.addPurchaseImportItem(
+                    item = item.copy(importId = importId),
+                    performedById = actor.userId,
+                    performedByName = actor.userName
+                )
+            } else {
+                repository.updatePurchaseImportItem(
+                    item = item,
+                    performedById = actor.userId,
+                    performedByName = actor.userName
+                )
+            }
+            result.fold(
+                onSuccess = { saved ->
+                    emitMessage(if (existing == null) "Added ${saved.productName} to draft" else "Updated ${saved.productName}")
+                    triggerAutoSyncIfEnabled()
+                },
+                onFailure = { err ->
+                    emitMessage(err.message ?: "Could not save purchase import item")
+                }
+            )
+        }
+    }
+
+    fun deletePurchaseImportItem(itemId: String) {
+        viewModelScope.launch {
+            val actor = authSession.value
+            val result = repository.deletePurchaseImportItem(
+                itemId = itemId,
+                performedById = actor.userId,
+                performedByName = actor.userName
+            )
+            result.fold(
+                onSuccess = {
+                    emitMessage("Removed item from draft")
+                    triggerAutoSyncIfEnabled()
+                },
+                onFailure = { err ->
+                    emitMessage(err.message ?: "Could not delete purchase import item")
+                }
+            )
+        }
+    }
+
+    fun deletePurchaseImport(importId: String) {
+        viewModelScope.launch {
+            val actor = authSession.value
+            repository.deletePurchaseImport(
+                importId = importId,
+                performedById = actor.userId,
+                performedByName = actor.userName
+            )
+            emitMessage("Purchase import draft deleted")
+            triggerAutoSyncIfEnabled()
         }
     }
 

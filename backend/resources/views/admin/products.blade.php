@@ -52,9 +52,13 @@
                             <div style="font-size:12px; color:var(--muted);">
                                 {{ $bizMap[$p->business_id]->name ?? 'Business' }}
                                 @if($p->brand) · {{ $p->brand }} @endif
+                                @if(!empty($p->company ?? '')) · {{ $p->company }} @endif
                                 @if($p->batch_number) · {{ $p->batch_number }} @endif
                                 @if($p->barcode) · SKU: {{ $p->barcode }} @endif
                             </div>
+                            @if(!empty($p->policy ?? ''))
+                                <div style="font-size:11.5px; color:var(--muted);">Policy (internal): {{ $p->policy }}</div>
+                            @endif
                         </td>
                         <td><span class="badge badge-blue">{{ $p->category }}</span></td>
                         <td class="num">
@@ -133,6 +137,10 @@
                     <input class="input" name="brand" id="prod_brand">
                 </div>
                 <div class="field">
+                    <label>Company</label>
+                    <input class="input" name="company" id="prod_company">
+                </div>
+                <div class="field">
                     <label>Unit / Pack Size</label>
                     <input class="input" name="pack_size" id="prod_pack" placeholder="e.g. 1L / 500g / 1 Pc">
                 </div>
@@ -151,6 +159,10 @@
                 <div class="field">
                     <label>Batch / Serial No.</label>
                     <input class="input" name="batch_number" id="prod_batch">
+                </div>
+                <div class="field form-full">
+                    <label>Policy (Internal Only, Never on Customer Invoices)</label>
+                    <input class="input" name="policy" id="prod_policy">
                 </div>
                 <div class="field">
                     <label>Stock Qty *</label>
@@ -358,6 +370,8 @@ function openProductModal(p = null) {
         document.getElementById('prod_biz').value = p.business_id;
         document.getElementById('prod_name').value = p.name || '';
         document.getElementById('prod_brand').value = p.brand || '';
+        document.getElementById('prod_company').value = p.company || '';
+        document.getElementById('prod_policy').value = p.policy || '';
         document.getElementById('prod_pack').value = p.pack_size || '';
         document.getElementById('prod_cat').value = p.category || 'General';
         document.getElementById('prod_exp').value = p.expiry_date || '';

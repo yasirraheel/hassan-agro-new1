@@ -6,6 +6,7 @@ use App\Services\AppClientAuthService;
 use App\Services\AuditLogService;
 use App\Services\BusinessResetService;
 use App\Services\ProfitLossService;
+use App\Services\PurchaseImportService;
 use App\Services\RbacService;
 use App\Services\SmtpOtpService;
 use App\Services\VendorLedgerService;
@@ -28,7 +29,8 @@ class AdminController extends Controller
         private readonly AppClientAuthService $appAuth,
         private readonly AuditLogService $audit,
         private readonly VendorLedgerService $vendorLedger,
-        private readonly BusinessResetService $businessReset
+        private readonly BusinessResetService $businessReset,
+        private readonly PurchaseImportService $purchaseImports
     ) {
     }
 
@@ -726,6 +728,7 @@ class AdminController extends Controller
 
     public function products(Request $request): View
     {
+        $this->purchaseImports->ensureTablesExist();
         $businesses = $this->activeBusinesses();
         $bizMap = $businesses->keyBy('id');
         $selectedBizId = $this->selectedBusinessId($request);
@@ -770,6 +773,8 @@ class AdminController extends Controller
             'business_id' => ['required', 'string'],
             'name' => ['required', 'string', 'max:200'],
             'brand' => ['nullable', 'string', 'max:200'],
+            'company' => ['nullable', 'string', 'max:200'],
+            'policy' => ['nullable', 'string', 'max:255'],
             'category' => ['required', 'string', 'max:64'],
             'pack_size' => ['nullable', 'string', 'max:64'],
             'barcode' => ['nullable', 'string', 'max:128'],
@@ -784,6 +789,7 @@ class AdminController extends Controller
             'retail_price' => ['nullable', 'numeric', 'min:0'],
         ]);
 
+        $this->purchaseImports->ensureTablesExist();
         $now = $this->rbac->nowMs();
         $expiryMs = Carbon::parse($data['expiry_date'])->endOfDay()->getTimestampMs();
         $purchasePrice = (float) ($data['purchase_price'] ?? 0);
@@ -814,6 +820,8 @@ class AdminController extends Controller
             'business_id' => $data['business_id'],
             'name' => $productName,
             'brand' => (string) ($data['brand'] ?? ''),
+            'company' => (string) ($data['company'] ?? ''),
+            'policy' => (string) ($data['policy'] ?? ''),
             'category' => $data['category'],
             'pack_size' => (string) ($data['pack_size'] ?? ''),
             'barcode' => (string) ($data['barcode'] ?? ''),
@@ -883,6 +891,8 @@ class AdminController extends Controller
             'business_id' => ['required', 'string'],
             'name' => ['required', 'string', 'max:200'],
             'brand' => ['nullable', 'string', 'max:200'],
+            'company' => ['nullable', 'string', 'max:200'],
+            'policy' => ['nullable', 'string', 'max:255'],
             'category' => ['required', 'string', 'max:64'],
             'pack_size' => ['nullable', 'string', 'max:64'],
             'barcode' => ['nullable', 'string', 'max:128'],
@@ -897,6 +907,7 @@ class AdminController extends Controller
             'retail_price' => ['required', 'numeric', 'min:0'],
         ]);
 
+        $this->purchaseImports->ensureTablesExist();
         $oldProduct = DB::table('products')->where('id', $id)->first();
         $now = $this->rbac->nowMs();
         $expiryMs = Carbon::parse($data['expiry_date'])->endOfDay()->getTimestampMs();
@@ -905,6 +916,8 @@ class AdminController extends Controller
             'business_id' => $data['business_id'],
             'name' => trim($data['name']),
             'brand' => (string) ($data['brand'] ?? ''),
+            'company' => (string) ($data['company'] ?? ''),
+            'policy' => (string) ($data['policy'] ?? ''),
             'category' => $data['category'],
             'pack_size' => (string) ($data['pack_size'] ?? ''),
             'barcode' => (string) ($data['barcode'] ?? ''),
@@ -2987,5 +3000,274 @@ class AdminController extends Controller
             return back()->with('error', $result['message']);
         }
         return back()->with('success', $result['message']);
+    }
+
+    // ---------- CSV Purchase Imports (Draft -> Approve) ----------
+
+    public function imports(Request $request): View
+    {
+        $this->purchaseImports->ensureTablesExist();
+        $businesses = $this->activeBusinesses();
+        $bizMap = $businesses->keyBy('id');
+        $selectedBizId = $this->selectedBusinessId($request);
+        $activeTheme = $this->activeTheme($request, $businesses);
+        $statusFilter = strtoupper((string) $request->query('status', 'all'));
+
+        $query = DB::table('purchase_imports')->where('is_deleted', false);
+        if ($selectedBizId !== '') {
+            $query->where('business_id', $selectedBizId);
+        }
+        if (in_array($statusFilter, ['DRAFT', 'PARTIAL', 'COMPLETED'], true)) {
+            $query->where('status', $statusFilter);
+        }
+        $imports = $query->orderByDesc('created_at_ms')->get();
+
+        $stats = DB::table('purchase_import_items')
+            ->where('is_deleted', false)
+            ->whereIn('import_id', $imports->pluck('id')->all())
+            ->selectRaw('import_id, COUNT(*) as total_items, SUM(CASE WHEN status = \'APPROVED\' THEN 1 ELSE 0 END) as approved_items, SUM(value) as total_value, SUM(CASE WHEN status = \'PENDING\' THEN value ELSE 0 END) as pending_value')
+            ->groupBy('import_id')
+            ->get()
+            ->keyBy('import_id');
+
+        return view('admin.imports', compact(
+            'businesses', 'bizMap', 'selectedBizId', 'activeTheme',
+            'imports', 'stats', 'statusFilter'
+        ));
+    }
+
+    public function storeImport(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'business_id' => ['required', 'string'],
+            'csv_file' => ['required', 'file', 'max:10240'],
+        ]);
+
+        $this->purchaseImports->ensureTablesExist();
+        $file = $request->file('csv_file');
+        $rows = $this->parsePurchaseCsv($file->getRealPath());
+        if ($rows === null) {
+            return back()->with('error', 'Could not read the CSV file. Please upload a valid CSV with a header row.');
+        }
+        if (empty($rows)) {
+            return back()->with('error', 'No data rows found in the CSV file.');
+        }
+
+        $actor = $this->audit->actorFromAdminSession($request);
+        $result = $this->purchaseImports->createDraftsFromRows(
+            (string) $data['business_id'],
+            $rows,
+            (string) $file->getClientOriginalName(),
+            $actor
+        );
+
+        if (empty($result['imports'])) {
+            return back()->with('error', 'No valid rows found. Each row needs a product name and a quantity above zero. ' . $result['skipped'] . ' row(s) skipped.');
+        }
+
+        $msg = 'Created ' . count($result['imports']) . ' draft import(s) with ' . $result['created_items'] . ' line(s). Nothing has been added to stock, expenses or vendor balances yet. Review and approve the lines to apply them.';
+        if ($result['skipped'] > 0) {
+            $msg .= ' ' . $result['skipped'] . ' invalid row(s) were skipped.';
+        }
+
+        if (count($result['imports']) === 1) {
+            return redirect()->route('admin.imports.show', $result['imports'][0]->id)->with('success', $msg);
+        }
+        return redirect()->route('admin.imports')->with('success', $msg);
+    }
+
+    public function showImport(Request $request, string $id): View|RedirectResponse
+    {
+        $this->purchaseImports->ensureTablesExist();
+        $import = DB::table('purchase_imports')->where('id', $id)->where('is_deleted', false)->first();
+        if (!$import) {
+            return redirect()->route('admin.imports')->with('error', 'Draft import not found.');
+        }
+
+        $businesses = $this->activeBusinesses();
+        $bizMap = $businesses->keyBy('id');
+        $selectedBizId = $this->selectedBusinessId($request);
+        $activeTheme = $this->activeTheme($request, $businesses);
+
+        $items = DB::table('purchase_import_items')
+            ->where('import_id', $id)
+            ->where('is_deleted', false)
+            ->orderBy('created_at_ms')
+            ->get();
+
+        $vendorBalance = null;
+        if (!empty($import->vendor_id)) {
+            $vendor = DB::table('vendors')->where('id', $import->vendor_id)->where('is_deleted', false)->first();
+            if ($vendor) {
+                $txSum = DB::table('vendor_transactions')
+                    ->where('vendor_id', $vendor->id)
+                    ->where('is_deleted', false)
+                    ->sum('signed_amount');
+                $vendorBalance = (float) $vendor->opening_balance + (float) $txSum;
+            }
+        }
+
+        return view('admin.import_show', compact(
+            'businesses', 'bizMap', 'selectedBizId', 'activeTheme',
+            'import', 'items', 'vendorBalance'
+        ));
+    }
+
+    public function storeImportItem(Request $request, string $id): RedirectResponse
+    {
+        $data = $request->validate($this->importItemRules());
+        $actor = $this->audit->actorFromAdminSession($request);
+        $result = $this->purchaseImports->addItem($id, $data, $actor);
+        if (!$result['ok']) {
+            return back()->with('error', $result['message']);
+        }
+        return back()->with('success', $result['message']);
+    }
+
+    public function updateImportItem(Request $request, string $id): RedirectResponse
+    {
+        $data = $request->validate($this->importItemRules());
+        $actor = $this->audit->actorFromAdminSession($request);
+        $result = $this->purchaseImports->updateItem($id, $data, $actor);
+        if (!$result['ok']) {
+            return back()->with('error', $result['message']);
+        }
+        return back()->with('success', $result['message']);
+    }
+
+    public function deleteImportItem(Request $request, string $id): RedirectResponse
+    {
+        $actor = $this->audit->actorFromAdminSession($request);
+        $result = $this->purchaseImports->deleteItem($id, $actor);
+        if (!$result['ok']) {
+            return back()->with('error', $result['message']);
+        }
+        return back()->with('success', $result['message']);
+    }
+
+    public function approveImportItem(Request $request, string $id): RedirectResponse
+    {
+        $actor = $this->audit->actorFromAdminSession($request);
+        $result = $this->purchaseImports->approveItem($id, $actor);
+        if (!$result['ok']) {
+            return back()->with('error', $result['message']);
+        }
+        return back()->with('success', $result['message']);
+    }
+
+    public function approveAllImportItems(Request $request, string $id): RedirectResponse
+    {
+        $actor = $this->audit->actorFromAdminSession($request);
+        $result = $this->purchaseImports->approveAllItems($id, $actor);
+        if (!$result['ok'] && $result['approved'] === 0) {
+            return back()->with('error', $result['message']);
+        }
+        return back()->with('success', $result['message']);
+    }
+
+    public function deleteImport(Request $request, string $id): RedirectResponse
+    {
+        $actor = $this->audit->actorFromAdminSession($request);
+        $result = $this->purchaseImports->deleteImport($id, $actor);
+        if (!$result['ok']) {
+            return back()->with('error', $result['message']);
+        }
+        return redirect()->route('admin.imports')->with('success', $result['message']);
+    }
+
+    private function importItemRules(): array
+    {
+        return [
+            'product_name' => ['required', 'string', 'max:200'],
+            'pack_size' => ['nullable', 'string', 'max:64'],
+            'brand' => ['nullable', 'string', 'max:200'],
+            'company' => ['nullable', 'string', 'max:200'],
+            'batch_number' => ['nullable', 'string', 'max:128'],
+            'quantity' => ['required', 'integer', 'min:1'],
+            'value' => ['required', 'numeric', 'min:0'],
+            'policy' => ['nullable', 'string', 'max:255'],
+        ];
+    }
+
+    /**
+     * Parses a supplier CSV into normalized import rows. Header names are
+     * matched case-insensitively: Product Name, Pack Size, Brand, Company,
+     * Batch, Quantity, Value, Policy, Vendor.
+     *
+     * @return array<int, array<string, mixed>>|null null when the file cannot be read
+     */
+    private function parsePurchaseCsv(string $path): ?array
+    {
+        $handle = @fopen($path, 'r');
+        if ($handle === false) {
+            return null;
+        }
+
+        $headerMap = [
+            'product name' => 'product_name',
+            'product' => 'product_name',
+            'name' => 'product_name',
+            'pack size' => 'pack_size',
+            'packsize' => 'pack_size',
+            'brand' => 'brand',
+            'company' => 'company',
+            'batch' => 'batch_number',
+            'batch number' => 'batch_number',
+            'batch no' => 'batch_number',
+            'batch no.' => 'batch_number',
+            'quantity' => 'quantity',
+            'qty' => 'quantity',
+            'value' => 'value',
+            'amount' => 'value',
+            'total value' => 'value',
+            'policy' => 'policy',
+            'vendor' => 'vendor',
+            'vendor name' => 'vendor',
+            'supplier' => 'vendor',
+        ];
+
+        $rows = [];
+        $columns = null;
+        while (($line = fgetcsv($handle)) !== false) {
+            if ($columns === null) {
+                $columns = [];
+                foreach ($line as $idx => $header) {
+                    $key = strtolower(trim((string) $header));
+                    $key = preg_replace('/\s+/', ' ', $key);
+                    if (isset($headerMap[$key])) {
+                        $columns[$idx] = $headerMap[$key];
+                    }
+                }
+                continue;
+            }
+            if (count($line) === 1 && trim((string) ($line[0] ?? '')) === '') {
+                continue;
+            }
+            $row = [
+                'product_name' => '',
+                'pack_size' => '',
+                'brand' => '',
+                'company' => '',
+                'batch_number' => '',
+                'quantity' => 0,
+                'value' => 0.0,
+                'policy' => '',
+                'vendor' => '',
+            ];
+            foreach ($columns as $idx => $field) {
+                $raw = trim((string) ($line[$idx] ?? ''));
+                if ($field === 'quantity') {
+                    $row['quantity'] = (int) round((float) str_replace([',', ' '], '', $raw));
+                } elseif ($field === 'value') {
+                    $row['value'] = (float) str_replace([',', ' ', 'Rs.', 'Rs'], '', $raw);
+                } else {
+                    $row[$field] = $raw;
+                }
+            }
+            $rows[] = $row;
+        }
+        fclose($handle);
+
+        return $rows;
     }
 }

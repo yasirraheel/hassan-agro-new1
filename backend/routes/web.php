@@ -55,6 +55,17 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('/stock-returns/{id}/approve', [AdminController::class, 'approveStockReturn'])->name('stock_returns.approve');
         Route::post('/stock-returns/{id}/reject', [AdminController::class, 'rejectStockReturn'])->name('stock_returns.reject');
 
+        // CSV Purchase Imports (Draft -> Approve)
+        Route::get('/imports', [AdminController::class, 'imports'])->name('imports');
+        Route::post('/imports', [AdminController::class, 'storeImport'])->name('imports.store');
+        Route::get('/imports/{id}', [AdminController::class, 'showImport'])->name('imports.show');
+        Route::delete('/imports/{id}', [AdminController::class, 'deleteImport'])->name('imports.delete');
+        Route::post('/imports/{id}/items', [AdminController::class, 'storeImportItem'])->name('imports.items.store');
+        Route::post('/imports/{id}/approve-all', [AdminController::class, 'approveAllImportItems'])->name('imports.approve_all');
+        Route::put('/import-items/{id}', [AdminController::class, 'updateImportItem'])->name('imports.items.update');
+        Route::delete('/import-items/{id}', [AdminController::class, 'deleteImportItem'])->name('imports.items.delete');
+        Route::post('/import-items/{id}/approve', [AdminController::class, 'approveImportItem'])->name('imports.items.approve');
+
         // Expenses
         Route::get('/expenses', [AdminController::class, 'expenses'])->name('expenses');
         Route::post('/expenses', [AdminController::class, 'storeExpense'])->name('expenses.store');

@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -66,6 +68,8 @@ import com.example.data.local.ExpiryStatus
 import com.example.data.local.PaymentMethod
 import com.example.data.local.PricingTier
 import com.example.data.local.ProductEntity
+import com.example.data.local.PurchaseImportEntity
+import com.example.data.local.PurchaseImportItemEntity
 import com.example.data.local.StockReturnEntity
 import com.example.data.local.StockReturnSettlementMode
 import com.example.data.local.StockReturnStatus
@@ -92,7 +96,8 @@ import java.util.concurrent.TimeUnit
 enum class InventorySubTab(val label: String) {
     PRODUCTS("Products"),
     VENDORS("Vendors"),
-    RETURNS("Returns")
+    RETURNS("Returns"),
+    IMPORTS("Imports")
 }
 
 @Composable
@@ -102,6 +107,8 @@ fun InventoryScreen(
     vendors: List<VendorEntity>,
     vendorTransactions: List<VendorTransactionEntity>,
     stockReturns: List<StockReturnEntity>,
+    purchaseImports: List<PurchaseImportEntity> = emptyList(),
+    purchaseImportItems: List<PurchaseImportItemEntity> = emptyList(),
     activeFilter: InventoryFilter,
     onFilterChange: (InventoryFilter) -> Unit,
     onRequestScan: () -> Unit,
@@ -117,6 +124,12 @@ fun InventoryScreen(
     onSubmitStockReturn: (String, String, String, Int, Double, Double, Double, String, String, String?) -> Unit,
     onApproveStockReturn: (String, StockReturnSettlementMode, String, String, String?) -> Unit,
     onRejectStockReturn: (String, String) -> Unit,
+    onImportCsvFile: (Uri) -> Unit = {},
+    onApprovePurchaseImportItem: (String) -> Unit = {},
+    onApproveAllPurchaseImportItems: (String) -> Unit = {},
+    onSavePurchaseImportItem: (String, PurchaseImportItemEntity?) -> Unit = { _, _ -> },
+    onDeletePurchaseImportItem: (String) -> Unit = {},
+    onDeletePurchaseImport: (String) -> Unit = {},
     onSaveProofImage: suspend (String, Uri) -> String?,
     requestedSubTab: InventorySubTab? = null,
     onConsumeRequestedSubTab: () -> Unit = {},
@@ -141,6 +154,25 @@ fun InventoryScreen(
 
     val pendingReturnCount = remember(stockReturns) {
         stockReturns.count { it.status.equals(StockReturnStatus.PENDING.name, ignoreCase = true) }
+    }
+
+    val pendingImportDraftCount = remember(purchaseImports, purchaseImportItems) {
+        val importIdsWithPending = purchaseImportItems
+            .filter { it.status.equals("PENDING", ignoreCase = true) }
+            .map { it.importId }
+            .toSet()
+        purchaseImports.count { it.id in importIdsWithPending }
+    }
+
+    val csvPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onImportCsvFile(uri)
+        }
+    }
+    val launchCsvPicker = {
+        csvPickerLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "*/*"))
     }
 
     val customCategories = remember(activeBusiness.productCategoriesJson, activeBusiness.businessType) {
@@ -193,6 +225,7 @@ fun InventoryScreen(
                         InventorySubTab.PRODUCTS -> "Products (${products.size})"
                         InventorySubTab.VENDORS -> "Vendors (${vendors.size})"
                         InventorySubTab.RETURNS -> if (pendingReturnCount > 0) "Returns ($pendingReturnCount)" else "Returns"
+                        InventorySubTab.IMPORTS -> if (pendingImportDraftCount > 0) "Imports ($pendingImportDraftCount)" else "Imports"
                     }
                     Surface(
                         modifier = Modifier
@@ -204,6 +237,7 @@ fun InventoryScreen(
                         color = when {
                             selected -> MaterialTheme.colorScheme.primary
                             tab == InventorySubTab.RETURNS && pendingReturnCount > 0 -> semantic.warningBg
+                            tab == InventorySubTab.IMPORTS && pendingImportDraftCount > 0 -> semantic.warningBg
                             else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
                         }
                     ) {
@@ -215,6 +249,7 @@ fun InventoryScreen(
                                 color = when {
                                     selected -> MaterialTheme.colorScheme.onPrimary
                                     tab == InventorySubTab.RETURNS && pendingReturnCount > 0 -> semantic.warningFg
+                                    tab == InventorySubTab.IMPORTS && pendingImportDraftCount > 0 -> semantic.warningFg
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                                 maxLines = 1,
@@ -350,6 +385,20 @@ fun InventoryScreen(
                     )
                 }
 
+                InventorySubTab.IMPORTS -> {
+                    PurchaseImportsTabContent(
+                        activeBusiness = activeBusiness,
+                        imports = purchaseImports,
+                        items = purchaseImportItems,
+                        onImportCsvClick = launchCsvPicker,
+                        onApproveItem = onApprovePurchaseImportItem,
+                        onApproveAll = onApproveAllPurchaseImportItems,
+                        onSaveItem = onSavePurchaseImportItem,
+                        onDeleteItem = onDeletePurchaseImportItem,
+                        onDeleteImport = onDeletePurchaseImport
+                    )
+                }
+
                 InventorySubTab.RETURNS -> {
                     StockReturnsTabContent(
                         activeBusiness = activeBusiness,
@@ -375,6 +424,7 @@ fun InventoryScreen(
                     InventorySubTab.PRODUCTS -> showAddProductSheet = true
                     InventorySubTab.VENDORS -> triggerAddVendor = true
                     InventorySubTab.RETURNS -> triggerAddReturn = true
+                    InventorySubTab.IMPORTS -> launchCsvPicker()
                 }
             },
             containerColor = MaterialTheme.colorScheme.primary,
@@ -486,14 +536,18 @@ private fun ProductStockCard(
     val isLowStock = product.stockQty <= product.lowStockThreshold
     val currency = business.resolvedCurrency()
 
-    Surface(shadowElevation = 1.5.dp, 
+    Surface(shadowElevation = 1.5.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("product_card_${product.id}")
             .clickable(onClick = onEdit),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = BorderStroke(
+            1.dp,
+            if (isLowStock) MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+            else MaterialTheme.colorScheme.outlineVariant
+        )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -557,21 +611,16 @@ private fun ProductStockCard(
                         PerformedByPill(name = product.performedByName)
                     }
                 }
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isLowStock) MaterialTheme.colorScheme.errorContainer
-                    else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                ) {
-                    val semantic = LocalSemanticColors.current
-                    Text(
-                        text = "Stock: ${product.stockQty}",
-                        style = MonoFigureMedium,
-                        color = if (isLowStock) semantic.negativeFg else MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
+                val semantic = LocalSemanticColors.current
+                Text(
+                    text = if (isLowStock) "Stock: ${product.stockQty} (Low)" else "Stock: ${product.stockQty}",
+                    style = MonoFigureMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isLowStock) semantic.negativeFg else MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                )
             }
 
             Spacer(Modifier.height(10.dp))
@@ -642,33 +691,29 @@ private fun ProductStockCard(
 
 @Composable
 private fun TierPricePill(label: String, price: Double, currency: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    // Flat by design: no inner Surface/background inside the product card.
+    // The four tier prices read as one plain strip on the card itself.
+    Column(
+        modifier = modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = Formatters.formatPkr(price, currency).removePrefix("$currency "),
-                style = MonoCodeSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = Formatters.formatPkr(price, currency).removePrefix("$currency "),
+            style = MonoCodeSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -691,13 +736,14 @@ private fun ProductEditorDialog(
     val paymentMethods = remember(business.paymentMethodsJson, business.businessType) {
         business.paymentMethods()
     }
-    val taxPresets = remember(business.taxPresetsJson) { business.taxPresets() }
     val pricingRules = remember(business.pricingRulesJson) { business.pricingRules() }
     val currency = business.resolvedCurrency()
     val semantic = LocalSemanticColors.current
 
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var brand by remember { mutableStateOf(existing?.brand ?: "") }
+    var company by remember { mutableStateOf(existing?.company ?: "") }
+    var policy by remember { mutableStateOf(existing?.policy ?: "") }
     var selectedVendorId by remember { mutableStateOf(existing?.vendorId ?: "") }
     var selectedVendorName by remember { mutableStateOf(existing?.vendorName ?: "") }
     var vendorSettlementMode by remember {
@@ -722,9 +768,9 @@ private fun ProductEditorDialog(
     var whlsPrice by remember { mutableStateOf(existing?.wholesalerPrice?.takeIf { it > 0 }?.toString() ?: "") }
     var retailPrice by remember { mutableStateOf(existing?.retailPrice?.takeIf { it > 0 }?.toString() ?: "") }
 
-    // Smart Pricing Calculator state (Tax Preset + Settings Profit Margin -> Auto-populated 4 tiers)
-    var selectedTaxPercent by remember(existing?.id, business.id) { mutableStateOf(0.0) }
-    var taxIncludedInCost by remember(existing?.id, business.id) { mutableStateOf(false) }
+    // Smart Pricing Calculator state (Settings Profit Margin -> Auto-populated 4 tiers).
+    // Tax is NOT part of price building: it is applied exactly once, at POS
+    // checkout, from Tax Settings. See computeLiveSuggestion().
     var marginMode by remember(existing?.id, business.id, business.pricingRulesJson) {
         mutableStateOf(pricingRules.ownerMarginMode)
     }
@@ -744,8 +790,12 @@ private fun ProductEditorDialog(
         val marginVal = ownerMarginText.toDoubleOrNull() ?: 0.0
         return calculateSuggestedTierPrices(
             purchasePrice = rawCost,
-            taxRatePercent = selectedTaxPercent,
-            taxIncludedInCost = taxIncludedInCost,
+            // Always zero: the sales tax is charged once at checkout from
+            // Tax Settings, never grossed into the product's tier prices.
+            // (Every other call site - Settings preview, AppViewModel,
+            // admin panel - already builds prices with zero tax.)
+            taxRatePercent = 0.0,
+            taxIncludedInCost = true,
             marginMode = marginMode,
             marginValue = marginVal,
             rules = pricingRules
@@ -780,7 +830,7 @@ private fun ProductEditorDialog(
     }
 
     // Automatically keep non-overridden 4-tier fields synced with Purchase Cost & Settings Profit Margin
-    LaunchedEffect(purchasePrice, selectedTaxPercent, taxIncludedInCost, marginMode, ownerMarginText, pricingRules) {
+    LaunchedEffect(purchasePrice, marginMode, ownerMarginText, pricingRules) {
         applyAutoSuggestions(forceAll = false)
     }
 
@@ -817,6 +867,8 @@ private fun ProductEditorDialog(
                         businessId = business.id,
                         name = name.trim(),
                         brand = brand.trim(),
+                        company = company.trim(),
+                        policy = policy.trim(),
                         vendorId = selectedVendorId,
                         vendorName = selectedVendorName,
                         category = category,
@@ -876,6 +928,33 @@ private fun ProductEditorDialog(
                 modifier = Modifier.weight(1f)
             )
         }
+
+        OutlinedTextField(
+            value = company,
+            onValueChange = { company = it },
+            label = { Text("Company", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("product_company_input")
+        )
+
+        OutlinedTextField(
+            value = policy,
+            onValueChange = { policy = it },
+            label = { Text("Policy", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            supportingText = {
+                Text(
+                    "Internal only - never printed on customer invoices",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            minLines = 2,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("product_policy_input")
+        )
 
         VendorPickerSelector(
             business = business,
@@ -1079,7 +1158,7 @@ private fun ProductEditorDialog(
             }
         }
 
-        // Smart Tax & Owner Margin Calculator Card
+        // Smart Cost & Owner Margin Calculator Card (no tax: tax applies once, at checkout)
         val liveSuggestion = computeLiveSuggestion()
         Surface(
             shape = MaterialTheme.shapes.medium,
@@ -1104,7 +1183,7 @@ private fun ProductEditorDialog(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Smart Cost, Tax & Margin Calculator",
+                            text = "Smart Cost & Margin Calculator",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -1121,48 +1200,10 @@ private fun ProductEditorDialog(
                     }
                 }
 
-                Text(
-                    text = "Purchase Tax Preset",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    taxPresets.forEach { preset ->
-                        AgriFilterChip(
-                            selected = selectedTaxPercent == preset.rate,
-                            onClick = {
-                                selectedTaxPercent = preset.rate
-                                applyAutoSuggestions(forceAll = false)
-                            },
-                            label = preset.displayLabel
-                        )
-                    }
-                }
-
-                if (selectedTaxPercent > 0.0) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AgriFilterChip(
-                            selected = !taxIncludedInCost,
-                            onClick = {
-                                taxIncludedInCost = false
-                                applyAutoSuggestions(forceAll = false)
-                            },
-                            label = "Tax Excluded (+${Formatters.formatDecimal(selectedTaxPercent)}%)"
-                        )
-                        AgriFilterChip(
-                            selected = taxIncludedInCost,
-                            onClick = {
-                                taxIncludedInCost = true
-                                applyAutoSuggestions(forceAll = false)
-                            },
-                            label = "Already Included"
-                        )
-                    }
-                }
-
+                // No tax controls here on purpose: tax is applied exactly
+                // once, at POS checkout, from Tax Settings (default rate /
+                // presets / auto-include). Baking the same tax into the
+                // product prices at stock-add charged it twice.
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -1205,41 +1246,36 @@ private fun ProductEditorDialog(
                 }
 
                 if (liveSuggestion.landedCost > 0.0) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = semantic.positiveBg
+                    // Flat summary lines on the dialog itself, no tinted
+                    // inner strip (no box-in-box anywhere in the app).
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Landed Cost: ${Formatters.formatPkr(liveSuggestion.landedCost, currency)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = semantic.positiveFg,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "Base Floor: ${Formatters.formatPkr(liveSuggestion.baseFloorPrice, currency)}",
-                                    style = MonoCodeSmall,
-                                    color = semantic.positiveFg,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
                             Text(
-                                text = "Settings Steps: ${business.tierLabel(PricingTier.DISTRIBUTOR)} +${Formatters.formatDecimal(pricingRules.distributorStep)}% • ${business.tierLabel(PricingTier.WHOLESALER)} +${Formatters.formatDecimal(pricingRules.wholesalerStep)}% • ${business.tierLabel(PricingTier.RETAIL)} +${Formatters.formatDecimal(pricingRules.retailStep)}% • ${business.tierLabel(PricingTier.MRP)} +${Formatters.formatDecimal(pricingRules.mrpStep)}%",
+                                text = "Landed Cost: ${Formatters.formatPkr(liveSuggestion.landedCost, currency)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = semantic.positiveFg.copy(alpha = 0.85f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                color = semantic.positiveFg,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Base Floor: ${Formatters.formatPkr(liveSuggestion.baseFloorPrice, currency)}",
+                                style = MonoCodeSmall,
+                                color = semantic.positiveFg,
+                                fontWeight = FontWeight.Bold
                             )
                         }
+                        Text(
+                            text = "Settings Steps: ${business.tierLabel(PricingTier.DISTRIBUTOR)} +${Formatters.formatDecimal(pricingRules.distributorStep)}% • ${business.tierLabel(PricingTier.WHOLESALER)} +${Formatters.formatDecimal(pricingRules.wholesalerStep)}% • ${business.tierLabel(PricingTier.RETAIL)} +${Formatters.formatDecimal(pricingRules.retailStep)}% • ${business.tierLabel(PricingTier.MRP)} +${Formatters.formatDecimal(pricingRules.mrpStep)}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = semantic.positiveFg.copy(alpha = 0.85f),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 } else {
                     Text(

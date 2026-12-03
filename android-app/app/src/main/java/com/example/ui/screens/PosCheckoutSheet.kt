@@ -664,17 +664,15 @@ fun PosCheckoutSheet(
                     }
                 }
 
+                // Payment status lines: flat colored text rows on the sheet
+                // itself, never tinted banner boxes (no box-in-box anywhere).
                 if (draft.changeToReturn > 0.01) {
-                    Surface(shape = RoundedCornerShape(8.dp), color = semantic.positiveBg) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Change to Return", style = MaterialTheme.typography.labelLarge, color = semantic.positiveFg)
-                            Text(Formatters.formatPkr(draft.changeToReturn, currency), style = MonoFigureMedium, color = semantic.positiveFg)
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Change to Return", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = semantic.positiveFg)
+                        Text(Formatters.formatPkr(draft.changeToReturn, currency), style = MonoFigureMedium, color = semantic.positiveFg)
                     }
                 } else if (draft.balanceDue > 0.01) {
                     val creditBannerLabel = if (draft.appliedPaidAmount <= 0.01) {
@@ -682,28 +680,20 @@ fun PosCheckoutSheet(
                     } else {
                         "Remaining Credit"
                     }
-                    Surface(shape = RoundedCornerShape(8.dp), color = semantic.warningBg) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(creditBannerLabel, style = MaterialTheme.typography.labelLarge, color = semantic.warningFg)
-                            Text(Formatters.formatPkr(draft.balanceDue, currency), style = MonoFigureMedium, color = semantic.warningFg)
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(creditBannerLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = semantic.warningFg)
+                        Text(Formatters.formatPkr(draft.balanceDue, currency), style = MonoFigureMedium, color = semantic.warningFg)
                     }
                 } else if (draft.grandTotal > 0.0) {
-                    Surface(shape = RoundedCornerShape(8.dp), color = semantic.positiveBg) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Paid in Full", style = MaterialTheme.typography.labelLarge, color = semantic.positiveFg)
-                            Text(Formatters.formatPkr(draft.appliedPaidAmount, currency), style = MonoFigureMedium, color = semantic.positiveFg)
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Paid in Full", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = semantic.positiveFg)
+                        Text(Formatters.formatPkr(draft.appliedPaidAmount, currency), style = MonoFigureMedium, color = semantic.positiveFg)
                     }
                 }
             }

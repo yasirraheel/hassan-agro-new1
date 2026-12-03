@@ -176,6 +176,8 @@ data class ProductEntity(
     val businessId: String,
     val name: String,
     val brand: String = "",
+    val company: String = "",
+    val policy: String = "",
     val vendorId: String = "",
     val vendorName: String = "",
     val category: String = "General",
@@ -436,6 +438,87 @@ data class StockReturnEntity(
     val approvedById: String = "",
     val approvedByName: String = "",
     val approvedAt: Long = 0L,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val isDeleted: Boolean = false,
+    val syncStatus: String = SyncStatus.PENDING.name
+)
+
+enum class PurchaseImportStatus(val label: String) {
+    DRAFT("Draft"),
+    PARTIAL("Partially Approved"),
+    COMPLETED("Completed");
+
+    companion object {
+        fun fromName(name: String): PurchaseImportStatus =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: DRAFT
+    }
+}
+
+enum class PurchaseImportItemStatus(val label: String) {
+    PENDING("Pending"),
+    APPROVED("Approved");
+
+    companion object {
+        fun fromName(name: String): PurchaseImportItemStatus =
+            entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: PENDING
+    }
+}
+
+@Entity(
+    tableName = "purchase_imports",
+    indices = [
+        Index(value = ["businessId"]),
+        Index(value = ["vendorId"]),
+        Index(value = ["status"])
+    ]
+)
+data class PurchaseImportEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val businessId: String,
+    val vendorId: String = "",
+    val vendorName: String = "",
+    val sourceLabel: String = "",
+    val status: String = PurchaseImportStatus.DRAFT.name,
+    val notes: String = "",
+    val performedById: String = "",
+    val performedByName: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val isDeleted: Boolean = false,
+    val syncStatus: String = SyncStatus.PENDING.name
+)
+
+@Entity(
+    tableName = "purchase_import_items",
+    indices = [
+        Index(value = ["importId"]),
+        Index(value = ["businessId"]),
+        Index(value = ["status"])
+    ]
+)
+data class PurchaseImportItemEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val importId: String,
+    val businessId: String,
+    val productName: String,
+    val packSize: String = "",
+    val brand: String = "",
+    val company: String = "",
+    val batchNumber: String = "",
+    val quantity: Int = 0,
+    val value: Double = 0.0,
+    val costPerUnit: Double = 0.0,
+    val policy: String = "",
+    val status: String = PurchaseImportItemStatus.PENDING.name,
+    val productId: String = "",
+    val expenseId: String = "",
+    val vendorTransactionId: String = "",
+    val approvedById: String = "",
+    val approvedByName: String = "",
+    val approvedAtMillis: Long = 0L,
+    val performedById: String = "",
+    val performedByName: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val isDeleted: Boolean = false,

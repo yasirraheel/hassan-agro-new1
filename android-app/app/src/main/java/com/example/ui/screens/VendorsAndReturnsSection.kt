@@ -791,28 +791,24 @@ private fun VendorAccountCard(
 
             if (pendingReturnAmount > 0.01) {
                 Spacer(Modifier.height(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = semantic.warningBg
+                // Flat row on the card itself (no tinted inner strip):
+                // state is carried by the warning text color only.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.HourglassTop,
-                            contentDescription = null,
-                            tint = semantic.warningFg,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "Pending Return Approval: ${Formatters.formatPkr(pendingReturnAmount, currency)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = semantic.warningFg
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.HourglassTop,
+                        contentDescription = null,
+                        tint = semantic.warningFg,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = "Pending Return Approval: ${Formatters.formatPkr(pendingReturnAmount, currency)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = semantic.warningFg
+                    )
                 }
             }
 
@@ -1714,17 +1710,12 @@ private fun StockReturnCard(
 
             Spacer(Modifier.height(10.dp))
 
-            // Return Breakdown Strip
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            // Return breakdown: flat rows on the card itself, no tinted
+            // inner strip (box-in-box is not used anywhere in the app).
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
                             text = "${item.quantity} units x ${Formatters.formatPkr(item.unitRate, currency)}",
@@ -1784,7 +1775,6 @@ private fun StockReturnCard(
                             color = badgeFg
                         )
                     }
-                }
             }
 
             if (item.reason.isNotBlank() || item.notes.isNotBlank()) {

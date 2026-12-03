@@ -35,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -215,12 +214,9 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back))
-                }
                 Text(
                     text = if (isRestrictedStaff) "My Account & Sync" else "Settings & Customization",
                     style = MaterialTheme.typography.titleLarge,
@@ -1392,32 +1388,25 @@ fun BusinessProfileEditorSheet(
         }
 
         if (pendingPresetApply != null) {
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f))
+            // Flat action row on the sheet itself, no tinted banner box.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.AutoFixHigh,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Replace lists & toggles with ${pendingPresetApply!!.label} defaults?",
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(shape = RoundedCornerShape(12.dp), onClick = { applyPresetDefaults(pendingPresetApply!!) }) {
-                        Text("Apply")
-                    }
+                Icon(
+                    Icons.Default.AutoFixHigh,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Replace lists & toggles with ${pendingPresetApply!!.label} defaults?",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(shape = RoundedCornerShape(12.dp), onClick = { applyPresetDefaults(pendingPresetApply!!) }) {
+                    Text("Apply")
                 }
             }
         }
@@ -1540,15 +1529,11 @@ fun BusinessProfileEditorSheet(
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary
         )
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        // Flat section: the toggle rows sit directly on the sheet, no
+        // tinted group box (no box-in-box anywhere in the app).
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1608,7 +1593,6 @@ fun BusinessProfileEditorSheet(
                         )
                     }
                 }
-            }
         }
 
         // Section 5: Fully Editable Categories & Payment Methods
@@ -1696,32 +1680,25 @@ fun BusinessProfileEditorSheet(
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             taxPresets.forEachIndexed { idx, preset ->
                 val isEditing = editingTaxIndex == idx
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isEditing) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    },
-                    border = if (isEditing) {
-                        BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary)
-                    } else null,
+                // Flat row on the sheet itself (no tinted row box): the
+                // editing state shows as a border only.
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
+                        .then(
+                            if (isEditing) Modifier.border(1.2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
+                            else Modifier
+                        )
                         .clickable {
                             editingTaxIndex = idx
                             newTaxName = preset.name
                             newTaxRate = Formatters.formatDecimal(preset.rate)
                         }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1758,7 +1735,6 @@ fun BusinessProfileEditorSheet(
                                 Icon(Icons.Default.Delete, contentDescription = "Remove tax preset", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                             }
                         }
-                    }
                 }
             }
             Row(
@@ -2069,17 +2045,13 @@ private fun QuickPricingMarginSettingsCard(
                         marginValue = previewRules.ownerMarginValue,
                         rules = previewRules
                     )
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                    ) {
-                        Text(
-                            text = "Preview on Cost 1,000 → ${business.tierLabel(PricingTier.DISTRIBUTOR)}: ${Formatters.formatDecimal(sample.distributorPrice)} • ${business.tierLabel(PricingTier.WHOLESALER)}: ${Formatters.formatDecimal(sample.wholesalerPrice)} • ${business.tierLabel(PricingTier.RETAIL)}: ${Formatters.formatDecimal(sample.retailPrice)} • ${business.tierLabel(PricingTier.MRP)}: ${Formatters.formatDecimal(sample.mrpPrice)}",
-                            style = MonoCodeSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
+                    // Preview line: flat text on the card itself, no tinted
+                    // inner box (no box-in-box anywhere in the app).
+                    Text(
+                        text = "Preview on Cost 1,000 → ${business.tierLabel(PricingTier.DISTRIBUTOR)}: ${Formatters.formatDecimal(sample.distributorPrice)} • ${business.tierLabel(PricingTier.WHOLESALER)}: ${Formatters.formatDecimal(sample.wholesalerPrice)} • ${business.tierLabel(PricingTier.RETAIL)}: ${Formatters.formatDecimal(sample.retailPrice)} • ${business.tierLabel(PricingTier.MRP)}: ${Formatters.formatDecimal(sample.mrpPrice)}",
+                        style = MonoCodeSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
                     Button(shape = RoundedCornerShape(12.dp), 
                         onClick = {
@@ -2221,30 +2193,25 @@ private fun QuickSalesTaxSettingsCard(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         presets.forEachIndexed { idx, preset ->
                             val isEditing = editingPresetIdx == idx
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (isEditing) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                                },
-                                border = if (isEditing) BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary) else null,
+                            // Flat row on the card itself (no tinted row box):
+                            // the editing state shows as a border only.
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
+                                    .then(
+                                        if (isEditing) Modifier.border(1.2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(10.dp))
+                                        else Modifier
+                                    )
                                     .clickable {
                                         editingPresetIdx = idx
                                         presetName = preset.name
                                         presetRate = Formatters.formatDecimal(preset.rate)
                                     }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
                                     Text(
                                         text = "${preset.name}: ${Formatters.formatDecimal(preset.rate)}%",
                                         style = MaterialTheme.typography.bodySmall,
@@ -2283,7 +2250,6 @@ private fun QuickSalesTaxSettingsCard(
                                             }
                                         }
                                     }
-                                }
                             }
                         }
 

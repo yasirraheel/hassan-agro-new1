@@ -384,33 +384,25 @@ private fun CustomerDirectoryCard(
                     }
                 }
                 Spacer(Modifier.width(8.dp))
+                // Balance summary: flat colored text on the card itself,
+                // never a tinted mini box inside the card.
                 Column(horizontalAlignment = Alignment.End) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (hasCredit) semantic.warningBg else semantic.positiveBg
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            horizontalAlignment = Alignment.End
-                        ) {
-                            Text(
-                                text = if (hasCredit) "Udhaar Due" else "Clear",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (hasCredit) semantic.warningFg else semantic.positiveFg,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                            Text(
-                                text = Formatters.formatPkr(creditDue.coerceAtLeast(0.0), currency),
-                                style = MonoCodeSmall,
-                                color = if (hasCredit) semantic.warningFg else semantic.positiveFg,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
+                    Text(
+                        text = if (hasCredit) "Udhaar Due" else "Clear",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (hasCredit) semantic.warningFg else semantic.positiveFg,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = Formatters.formatPkr(creditDue.coerceAtLeast(0.0), currency),
+                        style = MonoCodeSmall,
+                        color = if (hasCredit) semantic.warningFg else semantic.positiveFg,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                     if (totalBilled > 0.01) {
                         Spacer(Modifier.height(3.dp))
                         Text(

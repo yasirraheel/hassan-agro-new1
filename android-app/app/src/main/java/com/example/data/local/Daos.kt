@@ -107,6 +107,9 @@ interface ProductDao {
     @Query("SELECT * FROM products WHERE businessId = :businessId AND barcode = :barcode AND isDeleted = 0 LIMIT 1")
     suspend fun findByBarcode(businessId: String, barcode: String): ProductEntity?
 
+    @Query("SELECT * FROM products WHERE businessId = :businessId AND isDeleted = 0 ORDER BY name ASC")
+    suspend fun getActiveByBusiness(businessId: String): List<ProductEntity>
+
     @Query("SELECT * FROM products WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): ProductEntity?
 
@@ -351,6 +354,9 @@ interface VendorDao {
     @Query("SELECT * FROM vendors WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): VendorEntity?
 
+    @Query("SELECT * FROM vendors WHERE businessId = :businessId AND isDeleted = 0 ORDER BY name ASC")
+    suspend fun getActiveByBusiness(businessId: String): List<VendorEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(vendor: VendorEntity)
 
@@ -508,3 +514,119 @@ interface StockReturnDao {
     suspend fun deleteAll()
 }
 
+@Dao
+interface PurchaseImportDao {
+    @Query("SELECT * FROM purchase_imports WHERE businessId = :businessId AND isDeleted = 0 ORDER BY createdAt DESC")
+    fun observeByBusiness(businessId: String): Flow<List<PurchaseImportEntity>>
+
+    @Query("SELECT * FROM purchase_imports WHERE isDeleted = 0 ORDER BY createdAt DESC")
+    fun observeAllActive(): Flow<List<PurchaseImportEntity>>
+
+    @Query("SELECT * FROM purchase_imports WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): PurchaseImportEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(purchaseImport: PurchaseImportEntity)
+
+    @Query(
+        "UPDATE purchase_imports SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = 'PENDING' WHERE id = :id"
+    )
+    suspend fun softDelete(
+        id: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = ""
+    )
+
+    @Query(
+        "UPDATE purchase_imports SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = :syncStatus WHERE businessId = :businessId AND isDeleted = 0"
+    )
+    suspend fun softDeleteByBusiness(
+        businessId: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = "",
+        syncStatus: String = SyncStatus.PENDING.name
+    ): Int
+
+    @Query("SELECT * FROM purchase_imports WHERE syncStatus = 'PENDING'")
+    suspend fun getPendingSync(): List<PurchaseImportEntity>
+
+    @Query("UPDATE purchase_imports SET syncStatus = 'SYNCED' WHERE id IN (:ids)")
+    suspend fun markSynced(ids: List<String>)
+
+    @Query("SELECT COUNT(*) FROM purchase_imports WHERE syncStatus = 'PENDING'")
+    fun observePendingCount(): Flow<Int>
+
+    @Query("DELETE FROM purchase_imports")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface PurchaseImportItemDao {
+    @Query("SELECT * FROM purchase_import_items WHERE businessId = :businessId AND isDeleted = 0 ORDER BY createdAt ASC")
+    fun observeByBusiness(businessId: String): Flow<List<PurchaseImportItemEntity>>
+
+    @Query("SELECT * FROM purchase_import_items WHERE importId = :importId AND isDeleted = 0 ORDER BY createdAt ASC")
+    fun observeByImport(importId: String): Flow<List<PurchaseImportItemEntity>>
+
+    @Query("SELECT * FROM purchase_import_items WHERE isDeleted = 0 ORDER BY createdAt ASC")
+    fun observeAllActive(): Flow<List<PurchaseImportItemEntity>>
+
+    @Query("SELECT * FROM purchase_import_items WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): PurchaseImportItemEntity?
+
+    @Query("SELECT * FROM purchase_import_items WHERE importId = :importId AND isDeleted = 0 ORDER BY createdAt ASC")
+    suspend fun getByImport(importId: String): List<PurchaseImportItemEntity>
+
+    @Query("SELECT * FROM purchase_import_items WHERE businessId = :businessId AND isDeleted = 0 ORDER BY createdAt ASC")
+    suspend fun getActiveByBusiness(businessId: String): List<PurchaseImportItemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: PurchaseImportItemEntity)
+
+    @Query(
+        "UPDATE purchase_import_items SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = 'PENDING' WHERE id = :id"
+    )
+    suspend fun softDelete(
+        id: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = ""
+    )
+
+    @Query(
+        "UPDATE purchase_import_items SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = :syncStatus WHERE businessId = :businessId AND isDeleted = 0"
+    )
+    suspend fun softDeleteByBusiness(
+        businessId: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = "",
+        syncStatus: String = SyncStatus.PENDING.name
+    ): Int
+
+    @Query("SELECT * FROM purchase_import_items WHERE syncStatus = 'PENDING'")
+    suspend fun getPendingSync(): List<PurchaseImportItemEntity>
+
+    @Query("UPDATE purchase_import_items SET syncStatus = 'SYNCED' WHERE id IN (:ids)")
+    suspend fun markSynced(ids: List<String>)
+
+    @Query("SELECT COUNT(*) FROM purchase_import_items WHERE syncStatus = 'PENDING'")
+    fun observePendingCount(): Flow<Int>
+
+    @Query("DELETE FROM purchase_import_items")
+    suspend fun deleteAll()
+}

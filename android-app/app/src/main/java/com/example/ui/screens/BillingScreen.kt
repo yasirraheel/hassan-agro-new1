@@ -743,14 +743,15 @@ private fun PosProductTile(
     val tierPrice = product.priceForTier(pricingTier)
     val currency = business.resolvedCurrency()
 
-    Surface(shadowElevation = 1.5.dp, 
+    // One flat card only (no shadow, no translucent fill, no inner box):
+    // the in-cart state is shown by the border color and the xN badge.
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("pos_tile_${product.id}")
             .clickable(enabled = !outOfStock, onClick = onTapAdd),
         shape = MaterialTheme.shapes.large,
-        color = if (qtyInCart > 0) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-        else MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = if (qtyInCart > 0) 1.5.dp else 1.dp,
             color = when {
@@ -769,20 +770,14 @@ private fun PosProductTile(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (outOfStock) semantic.negativeBg else semantic.positiveBg
-                ) {
-                    Text(
-                        text = if (outOfStock) "Out of Stock" else "${product.stockQty} left",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (outOfStock) semantic.negativeFg else semantic.positiveFg,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
+                Text(
+                    text = if (outOfStock) "Out of Stock" else "${product.stockQty} left",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (outOfStock) semantic.negativeFg else semantic.positiveFg,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
                 if (qtyInCart > 0) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),

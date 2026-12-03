@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\AuditLogService;
 use App\Services\BusinessResetService;
+use App\Services\PurchaseImportService;
 use App\Services\RbacService;
 use App\Services\VendorLedgerService;
 use Illuminate\Http\JsonResponse;
@@ -17,7 +18,8 @@ class SyncController extends Controller
         private readonly RbacService $rbac,
         private readonly AuditLogService $audit,
         private readonly VendorLedgerService $vendorLedger,
-        private readonly BusinessResetService $businessReset
+        private readonly BusinessResetService $businessReset,
+        private readonly PurchaseImportService $purchaseImports
     ) {
     }
 
@@ -110,10 +112,13 @@ class SyncController extends Controller
 
         $this->audit->ensureTablesExist();
         $this->vendorLedger->ensureTablesExist();
+        $this->purchaseImports->ensureTablesExist();
         $hasProductVendorCols = Schema::hasColumn('products', 'vendor_id');
+        $hasProductCompanyPolicyCols = Schema::hasColumn('products', 'company') && Schema::hasColumn('products', 'policy');
+        $hasPurchaseImportTables = Schema::hasTable('purchase_imports') && Schema::hasTable('purchase_import_items');
 
         DB::transaction(function () use (
-            $request, $serverTime, $user, $actor, $hasTaxPresetsCol, $hasPricingRulesCol, $hasCustomersTable, $hasInvoiceCustomerCol, $hasProductVendorCols
+            $request, $serverTime, $user, $actor, $hasTaxPresetsCol, $hasPricingRulesCol, $hasCustomersTable, $hasInvoiceCustomerCol, $hasProductVendorCols, $hasProductCompanyPolicyCols, $hasPurchaseImportTables
         ) {
             foreach ($request->input('businesses', []) as $b) {
                 $bizId = (string) ($b['id'] ?? '');
@@ -281,6 +286,10 @@ class SyncController extends Controller
                 if ($hasProductVendorCols) {
                     $prodPayload['vendor_id'] = (string) ($p['vendorId'] ?? '');
                     $prodPayload['vendor_name'] = (string) ($p['vendorName'] ?? '');
+                }
+                if ($hasProductCompanyPolicyCols) {
+                    $prodPayload['company'] = (string) ($p['company'] ?? '');
+                    $prodPayload['policy'] = (string) ($p['policy'] ?? '');
                 }
 
                 DB::table('products')->updateOrInsert(['id' => $prodId], $prodPayload);
@@ -746,6 +755,154 @@ class SyncController extends Controller
                     }
                 }
             }
+
+            if ($hasPurchaseImportTables) {
+                foreach ($request->input('purchaseImports', []) as $pi) {
+                    $bizId = (string) ($pi['businessId'] ?? '');
+                    if (!$this->rbac->canAccessBusiness($user, $bizId)) {
+                        continue;
+                    }
+                    $piId = (string) $pi['id'];
+                    $existing = DB::table('purchase_imports')->where('id', $piId)->first();
+                    $incomingUpdated = (int) ($pi['updatedAt'] ?? $serverTime);
+                    if ($existing && (int) $existing->updated_at_ms > $incomingUpdated) {
+                        continue;
+                    }
+                    $perfId = (string) (($pi['performedById'] ?? '') ?: ($user['id'] ?? ''));
+                    $perfName = (string) (($pi['performedByName'] ?? '') ?: ($user['name'] ?? ''));
+
+                    $piPayload = [
+                        'business_id' => $bizId,
+                        'vendor_id' => (string) ($pi['vendorId'] ?? ''),
+                        'vendor_name' => (string) ($pi['vendorName'] ?? ''),
+                        'source_label' => (string) ($pi['sourceLabel'] ?? ''),
+                        'status' => strtoupper((string) ($pi['status'] ?? 'DRAFT')),
+                        'notes' => (string) ($pi['notes'] ?? ''),
+                        'performed_by_id' => $perfId,
+                        'performed_by_name' => $perfName,
+                        'created_at_ms' => (int) ($pi['createdAt'] ?? $serverTime),
+                        'updated_at_ms' => $incomingUpdated,
+                        'server_modified_at_ms' => $serverTime,
+                        'is_deleted' => (bool) ($pi['isDeleted'] ?? false),
+                    ];
+
+                    DB::table('purchase_imports')->updateOrInsert(['id' => $piId], $piPayload);
+
+                    $piLabel = ($piPayload['vendor_name'] !== '' ? $piPayload['vendor_name'] : 'Purchase Import') . ' · ' . $piPayload['status'];
+                    $incomingDeleted = (bool) $piPayload['is_deleted'];
+                    if (!$existing) {
+                        $this->audit->record(
+                            $actor,
+                            $incomingDeleted ? 'DELETE' : 'CREATE',
+                            'purchase_import',
+                            $piId,
+                            $piLabel,
+                            $bizId,
+                            null,
+                            null,
+                            $piPayload,
+                            "Synced draft purchase import for {$piPayload['vendor_name']} ({$piPayload['status']})"
+                        );
+                    } elseif (!(bool) $existing->is_deleted && $incomingDeleted) {
+                        $this->audit->record($actor, 'DELETE', 'purchase_import', $piId, $piLabel, $bizId, null, $existing, $piPayload);
+                    } elseif ((bool) $existing->is_deleted && !$incomingDeleted) {
+                        $this->audit->record($actor, 'RESTORE', 'purchase_import', $piId, $piLabel, $bizId, null, $existing, $piPayload);
+                    } else {
+                        $changes = $this->audit->diffSnapshots($existing, $piPayload);
+                        if (!empty($changes)) {
+                            $this->audit->record($actor, 'UPDATE', 'purchase_import', $piId, $piLabel, $bizId, null, $existing, $piPayload, null, $changes);
+                        }
+                    }
+                }
+
+                foreach ($request->input('purchaseImportItems', []) as $it) {
+                    $bizId = (string) ($it['businessId'] ?? '');
+                    if (!$this->rbac->canAccessBusiness($user, $bizId)) {
+                        continue;
+                    }
+                    $itId = (string) $it['id'];
+                    $existing = DB::table('purchase_import_items')->where('id', $itId)->first();
+                    $incomingUpdated = (int) ($it['updatedAt'] ?? $serverTime);
+                    if ($existing && (int) $existing->updated_at_ms > $incomingUpdated) {
+                        continue;
+                    }
+                    $perfId = (string) (($it['performedById'] ?? '') ?: ($user['id'] ?? ''));
+                    $perfName = (string) (($it['performedByName'] ?? '') ?: ($user['name'] ?? ''));
+
+                    $qty = (int) ($it['quantity'] ?? 0);
+                    $val = (float) ($it['value'] ?? 0);
+                    $itPayload = [
+                        'import_id' => (string) ($it['importId'] ?? ''),
+                        'business_id' => $bizId,
+                        'product_name' => (string) ($it['productName'] ?? ''),
+                        'pack_size' => (string) ($it['packSize'] ?? ''),
+                        'brand' => (string) ($it['brand'] ?? ''),
+                        'company' => (string) ($it['company'] ?? ''),
+                        'batch_number' => (string) ($it['batchNumber'] ?? ''),
+                        'quantity' => $qty,
+                        'value' => $val,
+                        'cost_per_unit' => (float) ($it['costPerUnit'] ?? ($qty > 0 ? round($val / $qty, 2) : 0)),
+                        'policy' => (string) ($it['policy'] ?? ''),
+                        'status' => strtoupper((string) ($it['status'] ?? 'PENDING')),
+                        'product_id' => (string) ($it['productId'] ?? ''),
+                        'expense_id' => (string) ($it['expenseId'] ?? ''),
+                        'vendor_transaction_id' => (string) ($it['vendorTransactionId'] ?? ''),
+                        'approved_by_id' => (string) ($it['approvedById'] ?? ''),
+                        'approved_by_name' => (string) ($it['approvedByName'] ?? ''),
+                        'approved_at_ms' => (int) ($it['approvedAtMillis'] ?? 0),
+                        'performed_by_id' => $perfId,
+                        'performed_by_name' => $perfName,
+                        'created_at_ms' => (int) ($it['createdAt'] ?? $serverTime),
+                        'updated_at_ms' => $incomingUpdated,
+                        'server_modified_at_ms' => $serverTime,
+                        'is_deleted' => (bool) ($it['isDeleted'] ?? false),
+                    ];
+
+                    DB::table('purchase_import_items')->updateOrInsert(['id' => $itId], $itPayload);
+
+                    $itLabel = "{$itPayload['product_name']} ({$itPayload['quantity']} units)";
+                    $incomingDeleted = (bool) $itPayload['is_deleted'];
+                    if (!$existing) {
+                        $this->audit->record(
+                            $actor,
+                            $incomingDeleted ? 'DELETE' : 'CREATE',
+                            'purchase_import_item',
+                            $itId,
+                            $itLabel,
+                            $bizId,
+                            null,
+                            null,
+                            $itPayload,
+                            "Synced draft import line: {$itLabel} (" . number_format($itPayload['value'], 0) . ", {$itPayload['status']})"
+                        );
+                    } elseif (!(bool) $existing->is_deleted && $incomingDeleted) {
+                        $this->audit->record($actor, 'DELETE', 'purchase_import_item', $itId, $itLabel, $bizId, null, $existing, $itPayload);
+                    } elseif ((bool) $existing->is_deleted && !$incomingDeleted) {
+                        $this->audit->record($actor, 'RESTORE', 'purchase_import_item', $itId, $itLabel, $bizId, null, $existing, $itPayload);
+                    } elseif (strtoupper((string) $existing->status) !== $itPayload['status']) {
+                        $action = $itPayload['status'] === 'APPROVED' ? 'APPROVE' : 'UPDATE';
+                        $changes = $this->audit->diffSnapshots($existing, $itPayload);
+                        $this->audit->record(
+                            $actor,
+                            $action,
+                            'purchase_import_item',
+                            $itId,
+                            $itLabel,
+                            $bizId,
+                            null,
+                            $existing,
+                            $itPayload,
+                            "Import line {$itLabel} status changed {$existing->status} -> {$itPayload['status']}",
+                            $changes
+                        );
+                    } else {
+                        $changes = $this->audit->diffSnapshots($existing, $itPayload);
+                        if (!empty($changes)) {
+                            $this->audit->record($actor, 'UPDATE', 'purchase_import_item', $itId, $itLabel, $bizId, null, $existing, $itPayload, null, $changes);
+                        }
+                    }
+                }
+            }
         });
 
         return response()->json([
@@ -770,6 +927,7 @@ class SyncController extends Controller
         $restrictBusinesses = !in_array('*', $allowed, true);
 
         $this->vendorLedger->ensureTablesExist();
+        $this->purchaseImports->ensureTablesExist();
         $since = (int) $request->query('since', 0);
         $serverTime = $this->nowMs();
 
@@ -844,6 +1002,8 @@ class SyncController extends Controller
             'businessId' => (string) $p->business_id,
             'name' => (string) $p->name,
             'brand' => (string) ($p->brand ?? ''),
+            'company' => (string) ($p->company ?? ''),
+            'policy' => (string) ($p->policy ?? ''),
             'vendorId' => (string) ($p->vendor_id ?? ''),
             'vendorName' => (string) ($p->vendor_name ?? ''),
             'category' => (string) ($p->category ?? 'General'),
@@ -1015,6 +1175,61 @@ class SyncController extends Controller
             'isDeleted' => (bool) $sr->is_deleted,
         ])->values();
 
+        $purchaseImports = collect();
+        $purchaseImportItems = collect();
+        if (Schema::hasTable('purchase_imports')) {
+            $piQuery = $timeFilter(DB::table('purchase_imports'));
+            if ($restrictBusinesses) {
+                $piQuery->whereIn('business_id', $allowed);
+            }
+            $purchaseImports = $piQuery->get()->map(fn ($pi) => [
+                'id' => (string) $pi->id,
+                'businessId' => (string) $pi->business_id,
+                'vendorId' => (string) ($pi->vendor_id ?? ''),
+                'vendorName' => (string) ($pi->vendor_name ?? ''),
+                'sourceLabel' => (string) ($pi->source_label ?? ''),
+                'status' => (string) ($pi->status ?? 'DRAFT'),
+                'notes' => (string) ($pi->notes ?? ''),
+                'performedById' => (string) ($pi->performed_by_id ?? ''),
+                'performedByName' => (string) ($pi->performed_by_name ?? ''),
+                'createdAt' => (int) $pi->created_at_ms,
+                'updatedAt' => (int) $pi->updated_at_ms,
+                'isDeleted' => (bool) $pi->is_deleted,
+            ])->values();
+        }
+        if (Schema::hasTable('purchase_import_items')) {
+            $piiQuery = $timeFilter(DB::table('purchase_import_items'));
+            if ($restrictBusinesses) {
+                $piiQuery->whereIn('business_id', $allowed);
+            }
+            $purchaseImportItems = $piiQuery->get()->map(fn ($it) => [
+                'id' => (string) $it->id,
+                'importId' => (string) $it->import_id,
+                'businessId' => (string) $it->business_id,
+                'productName' => (string) $it->product_name,
+                'packSize' => (string) ($it->pack_size ?? ''),
+                'brand' => (string) ($it->brand ?? ''),
+                'company' => (string) ($it->company ?? ''),
+                'batchNumber' => (string) ($it->batch_number ?? ''),
+                'quantity' => (int) $it->quantity,
+                'value' => (float) $it->value,
+                'costPerUnit' => (float) $it->cost_per_unit,
+                'policy' => (string) ($it->policy ?? ''),
+                'status' => (string) ($it->status ?? 'PENDING'),
+                'productId' => (string) ($it->product_id ?? ''),
+                'expenseId' => (string) ($it->expense_id ?? ''),
+                'vendorTransactionId' => (string) ($it->vendor_transaction_id ?? ''),
+                'approvedById' => (string) ($it->approved_by_id ?? ''),
+                'approvedByName' => (string) ($it->approved_by_name ?? ''),
+                'approvedAtMillis' => (int) $it->approved_at_ms,
+                'performedById' => (string) ($it->performed_by_id ?? ''),
+                'performedByName' => (string) ($it->performed_by_name ?? ''),
+                'createdAt' => (int) $it->created_at_ms,
+                'updatedAt' => (int) $it->updated_at_ms,
+                'isDeleted' => (bool) $it->is_deleted,
+            ])->values();
+        }
+
         return response()->json([
             'serverTime' => $serverTime,
             'user' => $user,
@@ -1026,6 +1241,8 @@ class SyncController extends Controller
             'vendors' => $vendors,
             'vendorTransactions' => $vendorTransactions,
             'stockReturns' => $stockReturns,
+            'purchaseImports' => $purchaseImports,
+            'purchaseImportItems' => $purchaseImportItems,
         ]);
     }
 }

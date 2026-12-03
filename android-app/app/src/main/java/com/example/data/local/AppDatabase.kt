@@ -17,9 +17,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ExpenseEntity::class,
         VendorEntity::class,
         VendorTransactionEntity::class,
-        StockReturnEntity::class
+        StockReturnEntity::class,
+        PurchaseImportEntity::class,
+        PurchaseImportItemEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -31,6 +33,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun vendorDao(): VendorDao
     abstract fun vendorTransactionDao(): VendorTransactionDao
     abstract fun stockReturnDao(): StockReturnDao
+    abstract fun purchaseImportDao(): PurchaseImportDao
+    abstract fun purchaseImportItemDao(): PurchaseImportItemDao
 
     companion object {
         const val DEFAULT_BUSINESS_ID = "hassan-agro-primary"
@@ -216,6 +220,73 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN company TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE products ADD COLUMN policy TEXT NOT NULL DEFAULT ''")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `purchase_imports` (
+                        `id` TEXT NOT NULL,
+                        `businessId` TEXT NOT NULL,
+                        `vendorId` TEXT NOT NULL DEFAULT '',
+                        `vendorName` TEXT NOT NULL DEFAULT '',
+                        `sourceLabel` TEXT NOT NULL DEFAULT '',
+                        `status` TEXT NOT NULL DEFAULT 'DRAFT',
+                        `notes` TEXT NOT NULL DEFAULT '',
+                        `performedById` TEXT NOT NULL DEFAULT '',
+                        `performedByName` TEXT NOT NULL DEFAULT '',
+                        `createdAt` INTEGER NOT NULL DEFAULT 0,
+                        `updatedAt` INTEGER NOT NULL DEFAULT 0,
+                        `isDeleted` INTEGER NOT NULL DEFAULT 0,
+                        `syncStatus` TEXT NOT NULL DEFAULT 'PENDING',
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_purchase_imports_businessId` ON `purchase_imports` (`businessId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_purchase_imports_vendorId` ON `purchase_imports` (`vendorId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_purchase_imports_status` ON `purchase_imports` (`status`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `purchase_import_items` (
+                        `id` TEXT NOT NULL,
+                        `importId` TEXT NOT NULL,
+                        `businessId` TEXT NOT NULL,
+                        `productName` TEXT NOT NULL,
+                        `packSize` TEXT NOT NULL DEFAULT '',
+                        `brand` TEXT NOT NULL DEFAULT '',
+                        `company` TEXT NOT NULL DEFAULT '',
+                        `batchNumber` TEXT NOT NULL DEFAULT '',
+                        `quantity` INTEGER NOT NULL DEFAULT 0,
+                        `value` REAL NOT NULL DEFAULT 0.0,
+                        `costPerUnit` REAL NOT NULL DEFAULT 0.0,
+                        `policy` TEXT NOT NULL DEFAULT '',
+                        `status` TEXT NOT NULL DEFAULT 'PENDING',
+                        `productId` TEXT NOT NULL DEFAULT '',
+                        `expenseId` TEXT NOT NULL DEFAULT '',
+                        `vendorTransactionId` TEXT NOT NULL DEFAULT '',
+                        `approvedById` TEXT NOT NULL DEFAULT '',
+                        `approvedByName` TEXT NOT NULL DEFAULT '',
+                        `approvedAtMillis` INTEGER NOT NULL DEFAULT 0,
+                        `performedById` TEXT NOT NULL DEFAULT '',
+                        `performedByName` TEXT NOT NULL DEFAULT '',
+                        `createdAt` INTEGER NOT NULL DEFAULT 0,
+                        `updatedAt` INTEGER NOT NULL DEFAULT 0,
+                        `isDeleted` INTEGER NOT NULL DEFAULT 0,
+                        `syncStatus` TEXT NOT NULL DEFAULT 'PENDING',
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_purchase_import_items_importId` ON `purchase_import_items` (`importId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_purchase_import_items_businessId` ON `purchase_import_items` (`businessId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_purchase_import_items_status` ON `purchase_import_items` (`status`)")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -226,7 +297,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "hassan_agro_ledger.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .build()
                     .also { INSTANCE = it }
             }

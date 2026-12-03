@@ -430,16 +430,13 @@ fun EditableTagListEditor(
     val activeEditIdx = editingIndex?.takeIf { it in items.indices }
     val isEditing = activeEditIdx != null
 
-    Surface(
+    // Flat container: the editor sits directly on its parent card or
+    // dialog, no tinted inner box (no box-in-box anywhere in the app).
+    // The tag chips inside stay: they are small controls, not boxes.
+    Column(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -608,7 +605,6 @@ fun EditableTagListEditor(
                     )
                 }
             }
-        }
     }
 }
 

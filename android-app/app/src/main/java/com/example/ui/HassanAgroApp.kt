@@ -231,6 +231,8 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
     val vendors by viewModel.vendors.collectAsStateWithLifecycle()
     val vendorTransactions by viewModel.vendorTransactions.collectAsStateWithLifecycle()
     val stockReturns by viewModel.stockReturns.collectAsStateWithLifecycle()
+    val purchaseImports by viewModel.purchaseImports.collectAsStateWithLifecycle()
+    val purchaseImportItems by viewModel.purchaseImportItems.collectAsStateWithLifecycle()
     val allProducts by viewModel.allProducts.collectAsStateWithLifecycle()
     val allInvoices by viewModel.allInvoices.collectAsStateWithLifecycle()
     val allExpenses by viewModel.allExpenses.collectAsStateWithLifecycle()
@@ -308,6 +310,14 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
         if (allowedDestinations.none { it.route == route }) {
             viewModel.emitMessage("Your role (${authSession.roleName}) does not have access to this section")
             return
+        }
+        // Settings is pushed outside the top-level pattern (see openSettings),
+        // so a foreign SETTINGS entry can be sitting on top of the stack.
+        // Pop it explicitly first: left in place, the popUpTo(saveState) +
+        // restoreState recipe below swallows the navigation and the user
+        // stays stuck on the Settings screen when tapping the bottom bar.
+        if (currentRoute == NavRoutes.SETTINGS) {
+            navController.popBackStack()
         }
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
@@ -748,6 +758,8 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                 vendors = vendors,
                                 vendorTransactions = vendorTransactions,
                                 stockReturns = stockReturns,
+                                purchaseImports = purchaseImports,
+                                purchaseImportItems = purchaseImportItems,
                                 activeFilter = inventoryFilter,
                                 onFilterChange = viewModel::setInventoryFilter,
                                 onRequestScan = { activeScanTarget = ScanTarget.STOCK_IN },
@@ -766,6 +778,12 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                 onSubmitStockReturn = viewModel::submitStockReturn,
                                 onApproveStockReturn = viewModel::approveStockReturn,
                                 onRejectStockReturn = viewModel::rejectStockReturn,
+                                onImportCsvFile = viewModel::importPurchaseCsv,
+                                onApprovePurchaseImportItem = viewModel::approvePurchaseImportItem,
+                                onApproveAllPurchaseImportItems = viewModel::approveAllPurchaseImportItems,
+                                onSavePurchaseImportItem = viewModel::savePurchaseImportItem,
+                                onDeletePurchaseImportItem = viewModel::deletePurchaseImportItem,
+                                onDeletePurchaseImport = viewModel::deletePurchaseImport,
                                 onSaveProofImage = { prefix, uri -> viewModel.saveProofImage(prefix, uri) },
                                 requestedSubTab = requestedInventorySubTab,
                                 onConsumeRequestedSubTab = { requestedInventorySubTab = null }

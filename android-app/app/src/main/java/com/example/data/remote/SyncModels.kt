@@ -7,6 +7,8 @@ import com.example.data.local.InvoiceEntity
 import com.example.data.local.InvoiceItemEntity
 import com.example.data.local.InvoiceWithItems
 import com.example.data.local.ProductEntity
+import com.example.data.local.PurchaseImportEntity
+import com.example.data.local.PurchaseImportItemEntity
 import com.example.data.local.StockReturnEntity
 import com.example.data.local.SyncStatus
 import com.example.data.local.VendorEntity
@@ -229,6 +231,8 @@ data class ProductDto(
     val businessId: String,
     val name: String,
     val brand: String = "",
+    val company: String = "",
+    val policy: String = "",
     val vendorId: String = "",
     val vendorName: String = "",
     val category: String = "General",
@@ -379,6 +383,50 @@ data class StockReturnDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class PurchaseImportDto(
+    val id: String,
+    val businessId: String,
+    val vendorId: String = "",
+    val vendorName: String = "",
+    val sourceLabel: String = "",
+    val status: String = "DRAFT",
+    val notes: String = "",
+    val performedById: String = "",
+    val performedByName: String = "",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val isDeleted: Boolean = false
+)
+
+@JsonClass(generateAdapter = true)
+data class PurchaseImportItemDto(
+    val id: String,
+    val importId: String,
+    val businessId: String,
+    val productName: String,
+    val packSize: String = "",
+    val brand: String = "",
+    val company: String = "",
+    val batchNumber: String = "",
+    val quantity: Int = 0,
+    val value: Double = 0.0,
+    val costPerUnit: Double = 0.0,
+    val policy: String = "",
+    val status: String = "PENDING",
+    val productId: String = "",
+    val expenseId: String = "",
+    val vendorTransactionId: String = "",
+    val approvedById: String = "",
+    val approvedByName: String = "",
+    val approvedAtMillis: Long = 0L,
+    val performedById: String = "",
+    val performedByName: String = "",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+    val isDeleted: Boolean = false
+)
+
+@JsonClass(generateAdapter = true)
 data class SyncPushRequest(
     val deviceId: String,
     val pushedAt: Long = System.currentTimeMillis(),
@@ -389,7 +437,9 @@ data class SyncPushRequest(
     val expenses: List<ExpenseDto> = emptyList(),
     val vendors: List<VendorDto> = emptyList(),
     val vendorTransactions: List<VendorTransactionDto> = emptyList(),
-    val stockReturns: List<StockReturnDto> = emptyList()
+    val stockReturns: List<StockReturnDto> = emptyList(),
+    val purchaseImports: List<PurchaseImportDto> = emptyList(),
+    val purchaseImportItems: List<PurchaseImportItemDto> = emptyList()
 )
 
 @JsonClass(generateAdapter = true)
@@ -410,7 +460,9 @@ data class SyncPullResponse(
     val expenses: List<ExpenseDto> = emptyList(),
     val vendors: List<VendorDto> = emptyList(),
     val vendorTransactions: List<VendorTransactionDto> = emptyList(),
-    val stockReturns: List<StockReturnDto> = emptyList()
+    val stockReturns: List<StockReturnDto> = emptyList(),
+    val purchaseImports: List<PurchaseImportDto> = emptyList(),
+    val purchaseImportItems: List<PurchaseImportItemDto> = emptyList()
 )
 
 // Entity <-> DTO mappers
@@ -516,6 +568,8 @@ fun ProductEntity.toDto() = ProductDto(
     businessId = businessId,
     name = name,
     brand = brand,
+    company = company,
+    policy = policy,
     vendorId = vendorId,
     vendorName = vendorName,
     category = category,
@@ -541,6 +595,8 @@ fun ProductDto.toEntity() = ProductEntity(
     businessId = businessId,
     name = name,
     brand = brand,
+    company = company,
+    policy = policy,
     vendorId = vendorId,
     vendorName = vendorName,
     category = category,
@@ -817,6 +873,92 @@ fun StockReturnDto.toEntity(
     approvedById = approvedById,
     approvedByName = approvedByName,
     approvedAt = approvedAt,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    isDeleted = isDeleted,
+    syncStatus = SyncStatus.SYNCED.name
+)
+
+fun PurchaseImportEntity.toDto() = PurchaseImportDto(
+    id = id,
+    businessId = businessId,
+    vendorId = vendorId,
+    vendorName = vendorName,
+    sourceLabel = sourceLabel,
+    status = status,
+    notes = notes,
+    performedById = performedById,
+    performedByName = performedByName,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    isDeleted = isDeleted
+)
+
+fun PurchaseImportDto.toEntity() = PurchaseImportEntity(
+    id = id,
+    businessId = businessId,
+    vendorId = vendorId,
+    vendorName = vendorName,
+    sourceLabel = sourceLabel,
+    status = status,
+    notes = notes,
+    performedById = performedById,
+    performedByName = performedByName,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    isDeleted = isDeleted,
+    syncStatus = SyncStatus.SYNCED.name
+)
+
+fun PurchaseImportItemEntity.toDto() = PurchaseImportItemDto(
+    id = id,
+    importId = importId,
+    businessId = businessId,
+    productName = productName,
+    packSize = packSize,
+    brand = brand,
+    company = company,
+    batchNumber = batchNumber,
+    quantity = quantity,
+    value = value,
+    costPerUnit = costPerUnit,
+    policy = policy,
+    status = status,
+    productId = productId,
+    expenseId = expenseId,
+    vendorTransactionId = vendorTransactionId,
+    approvedById = approvedById,
+    approvedByName = approvedByName,
+    approvedAtMillis = approvedAtMillis,
+    performedById = performedById,
+    performedByName = performedByName,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    isDeleted = isDeleted
+)
+
+fun PurchaseImportItemDto.toEntity() = PurchaseImportItemEntity(
+    id = id,
+    importId = importId,
+    businessId = businessId,
+    productName = productName,
+    packSize = packSize,
+    brand = brand,
+    company = company,
+    batchNumber = batchNumber,
+    quantity = quantity,
+    value = value,
+    costPerUnit = costPerUnit,
+    policy = policy,
+    status = status,
+    productId = productId,
+    expenseId = expenseId,
+    vendorTransactionId = vendorTransactionId,
+    approvedById = approvedById,
+    approvedByName = approvedByName,
+    approvedAtMillis = approvedAtMillis,
+    performedById = performedById,
+    performedByName = performedByName,
     createdAt = createdAt,
     updatedAt = updatedAt,
     isDeleted = isDeleted,

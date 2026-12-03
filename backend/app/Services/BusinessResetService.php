@@ -24,6 +24,8 @@ class BusinessResetService
         'vendors',
         'vendor_transactions',
         'stock_returns',
+        'purchase_imports',
+        'purchase_import_items',
     ];
 
     public function __construct(
