@@ -314,13 +314,10 @@ fun DashboardScreen(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = "${authSession.userName} • ${authSession.roleName.ifBlank { "Admin" }} • ${pnl.unitsSold} units sold",
+                                    text = "${authSession.userName} • ${authSession.roleName.ifBlank { "Admin" }}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    // Two lines: with a long owner name the
-                                    // "units sold" segment was ellipsized
-                                    // mid-word on a single line.
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )

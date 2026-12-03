@@ -437,3 +437,6 @@ Root cause: the card's actions Row held four non-wrapping OutlinedButtons (about
 1. Pull, deploy the backend (deploy script). NO new migration this round.
 2. Rebuild the Android app in Android Studio.
 3. Retest the import: products must land in Products as DRAFTS with the DRAFT badge and a +1 year expiry; if they still land live, the deploy or the APK is still the old build - that is the one thing to confirm first, because the code at this head cannot create a live product from an import.
+
+### Correction (after round 7)
+- Dashboard owner line corrected per Asif's explicit instruction: the "units sold" third segment is removed from the ALL TIME NET PROFIT card; the line now shows only "<Owner Name> • Business Owner". (Round 7's maxLines change was the opposite of the instruction and is reverted.)
