@@ -410,15 +410,12 @@ fun VendorPurchaseSettlementBox(
         currentBalance
     }
 
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
+    // Flat section on the host sheet itself (no tinted settlement box):
+    // a hairline divider separates it from the fields above it.
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -501,7 +498,6 @@ fun VendorPurchaseSettlementBox(
                 onRemoveImage = { onProofPathChange(null) },
                 testTagPrefix = "purchase_proof"
             )
-        }
     }
 }
 
@@ -512,7 +508,7 @@ fun VendorsTabContent(
     vendorTransactions: List<VendorTransactionEntity>,
     stockReturns: List<StockReturnEntity>,
     onSaveVendor: (VendorEntity) -> Unit,
-    onDeleteVendor: (String) -> Unit,
+    onDeleteVendor: (String, Boolean) -> Unit,
     onRecordVendorPayment: (String, Double, String, String, String?) -> Unit,
     onSaveProofImage: suspend (String, Uri) -> String?,
     showAddVendorExternal: Boolean,
@@ -691,13 +687,62 @@ fun VendorsTabContent(
     }
 
     deleteTarget?.let { target ->
-        AppConfirmDeleteDialog(
-            title = "Delete Vendor?",
-            itemLabel = target.name,
-            message = "This will archive ${target.name} from active vendors. All past ledger history and audit records remain safely recorded.",
-            confirmText = "Delete",
-            onConfirm = { onDeleteVendor(target.id) },
-            onDismiss = { deleteTarget = null }
+        // Delete-scope choice: vendor only (safe default) or vendor + its
+        // products. Ledger, invoices and expenses are financial history and
+        // are never deleted either way; everything is a soft delete.
+        val targetBalance = filteredVendors.firstOrNull { it.first.id == target.id }?.second ?: 0.0
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete Vendor?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(target.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    if (targetBalance < -0.01) {
+                        Text(
+                            "Warning: Payable outstanding to this vendor: ${Formatters.formatCurrency(kotlin.math.abs(targetBalance))}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    } else if (targetBalance > 0.01) {
+                        Text(
+                            "Warning: Advance held with this vendor: ${Formatters.formatCurrency(targetBalance)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        "Vendor Only: products stay in stock, ledger and history stay.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Vendor & Products: its products are archived too. Ledger, invoices and expenses always stay.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Button(
+                        onClick = { onDeleteVendor(target.id, false); deleteTarget = null },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Delete Vendor Only") }
+                    Button(
+                        onClick = { onDeleteVendor(target.id, true); deleteTarget = null },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Delete Vendor & Products") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
+            }
         )
     }
 }
@@ -816,48 +861,47 @@ private fun VendorAccountCard(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(Modifier.height(8.dp))
 
+            // Entries count on its own line, actions on their own row below:
+            // the old single row squeezed the text, both buttons and the two
+            // icon buttons into one line and they touched each other.
+            Text(
+                text = "$transactionCount ledger ${if (transactionCount == 1) "entry" else "entries"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "$transactionCount ledger ${if (transactionCount == 1) "entry" else "entries"}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                OutlinedButton(shape = RoundedCornerShape(12.dp),
+                    onClick = onRecordPayment,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .height(36.dp)
+                        .testTag("vendor_add_payment_btn_${vendor.id}")
                 ) {
-                    OutlinedButton(shape = RoundedCornerShape(12.dp), 
-                        onClick = onRecordPayment,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier
-                            .height(34.dp)
-                            .testTag("vendor_add_payment_btn_${vendor.id}")
-                    ) {
-                        Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Add Funds", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                    }
-                    OutlinedButton(shape = RoundedCornerShape(12.dp), 
-                        onClick = onOpenLedger,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier
-                            .height(34.dp)
-                            .testTag("vendor_ledger_btn_${vendor.id}")
-                    ) {
-                        Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Ledger", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                    }
-                    IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit vendor", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete vendor", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                    }
+                    Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Add Funds", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(shape = RoundedCornerShape(12.dp),
+                    onClick = onOpenLedger,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .height(36.dp)
+                        .testTag("vendor_ledger_btn_${vendor.id}")
+                ) {
+                    Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Ledger", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                }
+                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Edit, contentDescription = "Edit vendor", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete vendor", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -970,15 +1014,12 @@ fun VendorEditorDialog(
             modifier = Modifier.fillMaxWidth()
         )
 
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        // Flat section on the sheet itself (no tinted group box): a hairline
+        // divider and the section title separate it from the fields above.
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
                 Text(
                     text = "Opening Account Balance ($currency)",
                     style = MaterialTheme.typography.titleSmall,
@@ -1024,7 +1065,6 @@ fun VendorEditorDialog(
                     onRemoveImage = { openingProofPath = null },
                     testTagPrefix = "vendor_opening_proof"
                 )
-            }
         }
 
         OutlinedTextField(
@@ -1249,46 +1289,38 @@ private fun VendorLedgerDialog(
         }
 
         if (pendingReturnsAmt > 0.01) {
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = semantic.warningBg
+            // Flat row on the sheet itself (no tinted warning box): the
+            // warning state is carried by the text and icon color only.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Default.HourglassTop, contentDescription = null, tint = semantic.warningFg)
-                    Column {
-                        Text(
-                            text = "Pending Stock Return Approval",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = semantic.warningFg
-                        )
-                        Text(
-                            text = "${Formatters.formatPkr(pendingReturnsAmt, currency)} awaiting company confirmation (not yet added to balance)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = semantic.warningFg
-                        )
-                    }
+                Icon(Icons.Default.HourglassTop, contentDescription = null, tint = semantic.warningFg)
+                Column {
+                    Text(
+                        text = "Pending Stock Return Approval",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = semantic.warningFg
+                    )
+                    Text(
+                        text = "${Formatters.formatPkr(pendingReturnsAmt, currency)} awaiting company confirmation (not yet added to balance)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = semantic.warningFg
+                    )
                 }
             }
         }
 
-        // Opening Balance Base Entry
+        // Opening Balance Base Entry: plain row on the sheet, no inner box.
         if (abs(vendor.openingBalance) > 0.01 || !vendor.openingProofImagePath.isNullOrBlank()) {
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp),
+                        .padding(vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -2081,18 +2113,13 @@ fun StockReturnEditorDialog(
             )
         }
 
-        // Live Itemized Return Breakdown Card
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = semantic.warningBg.copy(alpha = 0.65f),
-            border = BorderStroke(1.dp, semantic.warningFg.copy(alpha = 0.35f))
+        // Live Itemized Return Breakdown: flat rows on the sheet itself
+        // (no tinted breakdown box), separated by hairline dividers.
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Default.LocalShipping, contentDescription = null, tint = semantic.warningFg, modifier = Modifier.size(18.dp))
                     Text(
@@ -2124,8 +2151,8 @@ fun StockReturnEditorDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         OutlinedTextField(
             value = reason,

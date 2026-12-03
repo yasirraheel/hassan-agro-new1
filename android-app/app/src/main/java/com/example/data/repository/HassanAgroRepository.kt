@@ -624,11 +624,30 @@ class HassanAgroRepository(
     }
 
     suspend fun deleteProduct(productId: String, performedById: String = "", performedByName: String = "") {
+        val existing = productDao.getById(productId)
         productDao.softDelete(
             id = productId,
             performedById = performedById,
             performedByName = performedByName
         )
+        // Deleting a DRAFT product from the Products list also voids its
+        // pending import line(s). A pending line never posted anything, so
+        // no stock, expense or balance changes follow from this.
+        if (existing != null && existing.isDraft) {
+            val linkedItems = purchaseImportItemDao.getActiveByBusiness(existing.businessId)
+                .filter {
+                    it.productId == productId &&
+                        it.status.equals(PurchaseImportItemStatus.PENDING.name, ignoreCase = true)
+                }
+            linkedItems.forEach { linked ->
+                purchaseImportItemDao.softDelete(
+                    id = linked.id,
+                    performedById = performedById,
+                    performedByName = performedByName
+                )
+                recomputePurchaseImportStatus(linked.importId)
+            }
+        }
     }
 
     suspend fun nextInvoiceNumber(business: BusinessEntity): String {
@@ -751,12 +770,34 @@ class HassanAgroRepository(
         )
     }
 
-    suspend fun deleteVendor(vendorId: String, performedById: String = "", performedByName: String = "") {
+    /**
+     * Vendor delete with the scope chosen in the delete dialog.
+     * deleteProducts = false (default, safe): only the vendor is
+     * soft-deleted; its products stay in inventory (they keep the recorded
+     * vendor name as history) and the ledger stays untouched.
+     * deleteProducts = true: the vendor's linked products are soft-deleted
+     * too. Vendor transactions, expenses and invoices are financial history
+     * and are never deleted either way. Everything is a soft delete with
+     * actor tracking, marked PENDING for sync.
+     */
+    suspend fun deleteVendor(
+        vendorId: String,
+        deleteProducts: Boolean = false,
+        performedById: String = "",
+        performedByName: String = ""
+    ) {
         vendorDao.softDelete(
             id = vendorId,
             performedById = performedById,
             performedByName = performedByName
         )
+        if (deleteProducts) {
+            productDao.softDeleteByVendor(
+                vendorId = vendorId,
+                performedById = performedById,
+                performedByName = performedByName
+            )
+        }
     }
 
     suspend fun recordVendorPayment(
@@ -1137,6 +1178,97 @@ class HassanAgroRepository(
      * creates the vendor (opening balance 0) when the name is non-blank and unknown.
      * Rows with a blank product name or quantity <= 0 are skipped.
      */
+    /**
+     * Draft products (mirror of the backend PurchaseImportService): every
+     * pending import line materializes as a DRAFT product in the Products
+     * list carrying the CSV values, unless an ACTIVE product already
+     * matches (name + pack size + batch), in which case approval restocks
+     * that product and no draft is created. A draft is not sellable; its
+     * stock figure already carries the line quantity, and completion
+     * (approvePurchaseImportItem) only flips it active while posting the
+     * expense + vendor payable exactly once.
+     */
+    private suspend fun materializeDraftProductForItem(
+        item: PurchaseImportItemEntity,
+        vendorId: String,
+        vendorName: String,
+        performedById: String,
+        performedByName: String,
+        now: Long
+    ): PurchaseImportItemEntity {
+        val activeMatch = productDao.getActiveByBusiness(item.businessId).firstOrNull { product ->
+            !product.isDraft &&
+                product.name == item.productName &&
+                product.packSize == item.packSize &&
+                product.batchNumber == item.batchNumber
+        }
+        if (activeMatch != null) return item
+        val draft = ProductEntity(
+            businessId = item.businessId,
+            name = item.productName,
+            brand = item.brand,
+            company = item.company,
+            policy = item.policy,
+            vendorId = vendorId,
+            vendorName = vendorName,
+            category = "General",
+            packSize = item.packSize,
+            batchNumber = item.batchNumber,
+            expiryDateMillis = 0L,
+            stockQty = item.quantity,
+            lowStockThreshold = 10,
+            purchasePrice = item.costPerUnit,
+            mrpPrice = 0.0,
+            distributorPrice = 0.0,
+            wholesalerPrice = 0.0,
+            retailPrice = 0.0,
+            performedById = performedById,
+            performedByName = performedByName,
+            updatedAt = now,
+            isDraft = true,
+            syncStatus = SyncStatus.PENDING.name
+        )
+        productDao.upsert(draft)
+        val linked = item.copy(
+            productId = draft.id,
+            updatedAt = now,
+            syncStatus = SyncStatus.PENDING.name
+        )
+        purchaseImportItemDao.upsert(linked)
+        return linked
+    }
+
+    /** Soft-deletes an item's draft product when the item itself is removed. */
+    private suspend fun voidDraftProductForItem(
+        item: PurchaseImportItemEntity,
+        performedById: String,
+        performedByName: String
+    ) {
+        if (item.productId.isBlank()) return
+        val product = productDao.getById(item.productId) ?: return
+        if (product.isDeleted || !product.isDraft) return
+        val otherPending = purchaseImportItemDao.getActiveByBusiness(item.businessId).any {
+            it.id != item.id && it.productId == item.productId &&
+                it.status.equals(PurchaseImportItemStatus.PENDING.name, ignoreCase = true)
+        }
+        if (otherPending) return
+        productDao.softDelete(
+            id = product.id,
+            performedById = performedById,
+            performedByName = performedByName
+        )
+    }
+
+    /** The pending import line linked to a draft product, if any. */
+    suspend fun getPendingImportItemForProduct(productId: String): PurchaseImportItemEntity? {
+        if (productId.isBlank()) return null
+        val product = productDao.getById(productId) ?: return null
+        return purchaseImportItemDao.getActiveByBusiness(product.businessId).firstOrNull {
+            it.productId == productId &&
+                it.status.equals(PurchaseImportItemStatus.PENDING.name, ignoreCase = true)
+        }
+    }
+
     suspend fun createPurchaseImportDraft(
         businessId: String,
         vendorName: String,
@@ -1188,26 +1320,34 @@ class HassanAgroRepository(
                 } else {
                     0.0
                 }
-                purchaseImportItemDao.upsert(
-                    PurchaseImportItemEntity(
-                        importId = purchaseImport.id,
-                        businessId = businessId,
-                        productName = row.productName.trim(),
-                        packSize = row.packSize.trim(),
-                        brand = row.brand.trim(),
-                        company = row.company.trim(),
-                        batchNumber = row.batchNumber.trim(),
-                        quantity = row.quantity,
-                        value = VendorLedgerMath.round2(row.value),
-                        costPerUnit = costPerUnit,
-                        policy = row.policy.trim(),
-                        status = PurchaseImportItemStatus.PENDING.name,
-                        performedById = performedById,
-                        performedByName = performedByName,
-                        createdAt = now + index,
-                        updatedAt = now + index,
-                        syncStatus = SyncStatus.PENDING.name
-                    )
+                val itemEntity = PurchaseImportItemEntity(
+                    importId = purchaseImport.id,
+                    businessId = businessId,
+                    productName = row.productName.trim(),
+                    packSize = row.packSize.trim(),
+                    brand = row.brand.trim(),
+                    company = row.company.trim(),
+                    batchNumber = row.batchNumber.trim(),
+                    quantity = row.quantity,
+                    value = VendorLedgerMath.round2(row.value),
+                    costPerUnit = costPerUnit,
+                    policy = row.policy.trim(),
+                    status = PurchaseImportItemStatus.PENDING.name,
+                    performedById = performedById,
+                    performedByName = performedByName,
+                    createdAt = now + index,
+                    updatedAt = now + index,
+                    syncStatus = SyncStatus.PENDING.name
+                )
+                purchaseImportItemDao.upsert(itemEntity)
+                // The line also appears in the Products list as a draft.
+                materializeDraftProductForItem(
+                    item = itemEntity,
+                    vendorId = purchaseImport.vendorId,
+                    vendorName = purchaseImport.vendorName,
+                    performedById = performedById,
+                    performedByName = performedByName,
+                    now = now + index
                 )
             }
             purchaseImport
@@ -1245,14 +1385,40 @@ class HassanAgroRepository(
                 val vendorId = purchaseImport.vendorId
                 val vendorName = purchaseImport.vendorName
 
-                // 1. Product: match on name + pack size + batch inside the business
-                val matchingProduct = productDao.getActiveByBusiness(item.businessId)
-                    .firstOrNull { product ->
-                        product.name == item.productName.trim() &&
-                            product.packSize == item.packSize.trim() &&
-                            product.batchNumber == item.batchNumber.trim()
-                    }
-                val resolvedProduct = if (matchingProduct != null) {
+                // 1. Product resolution. A line linked to a DRAFT product
+                // activates THAT product: its stock figure already carries
+                // the line quantity (or the admin's edit from the product
+                // form), so stock is NOT added again. This is the single
+                // posting path shared by the Imports Approve action and by
+                // saving the draft in the Add/Edit Product form, so the two
+                // entry points can never double-post (the PENDING check
+                // above and the vendor-transaction reference guard below).
+                val linkedDraft = item.productId.takeIf { it.isNotBlank() }
+                    ?.let { productDao.getById(it) }
+                    ?.takeIf { !it.isDeleted && it.isDraft }
+                // Otherwise match an ACTIVE product on name + pack size +
+                // batch inside the business (drafts of other lines are
+                // excluded) and restock it, or create a fresh product.
+                val matchingProduct = if (linkedDraft == null) {
+                    productDao.getActiveByBusiness(item.businessId)
+                        .firstOrNull { product ->
+                            !product.isDraft &&
+                                product.name == item.productName.trim() &&
+                                product.packSize == item.packSize.trim() &&
+                                product.batchNumber == item.batchNumber.trim()
+                        }
+                } else {
+                    null
+                }
+                val resolvedProduct = if (linkedDraft != null) {
+                    linkedDraft.copy(
+                        isDraft = false,
+                        performedById = performedById,
+                        performedByName = performedByName,
+                        updatedAt = now,
+                        syncStatus = SyncStatus.PENDING.name
+                    )
+                } else if (matchingProduct != null) {
                     matchingProduct.copy(
                         stockQty = matchingProduct.stockQty + item.quantity,
                         purchasePrice = if (item.costPerUnit > 0.0) item.costPerUnit else matchingProduct.purchasePrice,
@@ -1435,8 +1601,17 @@ class HassanAgroRepository(
                 syncStatus = SyncStatus.PENDING.name
             )
             purchaseImportItemDao.upsert(created)
+            // A manually added line gets its draft product too.
+            val linked = materializeDraftProductForItem(
+                item = created,
+                vendorId = purchaseImport.vendorId,
+                vendorName = purchaseImport.vendorName,
+                performedById = performedById,
+                performedByName = performedByName,
+                now = now
+            )
             recomputePurchaseImportStatus(item.importId)
-            Result.success(created)
+            Result.success(linked)
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -1484,6 +1659,28 @@ class HassanAgroRepository(
                 syncStatus = SyncStatus.PENDING.name
             )
             purchaseImportItemDao.upsert(updated)
+            // Keep the linked draft product in step with the edited line.
+            if (existing.productId.isNotBlank()) {
+                val linkedProduct = productDao.getById(existing.productId)
+                if (linkedProduct != null && !linkedProduct.isDeleted && linkedProduct.isDraft) {
+                    productDao.upsert(
+                        linkedProduct.copy(
+                            name = updated.productName,
+                            packSize = updated.packSize,
+                            brand = updated.brand,
+                            company = updated.company,
+                            policy = updated.policy,
+                            batchNumber = updated.batchNumber,
+                            stockQty = updated.quantity,
+                            purchasePrice = updated.costPerUnit,
+                            performedById = performedById,
+                            performedByName = performedByName,
+                            updatedAt = System.currentTimeMillis(),
+                            syncStatus = SyncStatus.PENDING.name
+                        )
+                    )
+                }
+            }
             recomputePurchaseImportStatus(existing.importId)
             Result.success(updated)
         } catch (e: Exception) {
@@ -1508,6 +1705,9 @@ class HassanAgroRepository(
                 performedById = performedById,
                 performedByName = performedByName
             )
+            // Removing the line also removes its draft product; a pending
+            // line never posted anything.
+            voidDraftProductForItem(existing, performedById, performedByName)
             recomputePurchaseImportStatus(existing.importId)
             Result.success(Unit)
         } catch (e: Exception) {
@@ -1525,6 +1725,8 @@ class HassanAgroRepository(
         performedByName: String = ""
     ) {
         val now = System.currentTimeMillis()
+        val pendingItems = purchaseImportItemDao.getByImport(importId)
+            .filter { it.status.equals(PurchaseImportItemStatus.PENDING.name, ignoreCase = true) }
         db.withTransaction {
             purchaseImportItemDao.getByImport(importId).forEach { item ->
                 purchaseImportItemDao.softDelete(
@@ -1541,6 +1743,8 @@ class HassanAgroRepository(
                 performedByName = performedByName
             )
         }
+        // The pending lines' draft products go with the draft.
+        pendingItems.forEach { voidDraftProductForItem(it, performedById, performedByName) }
     }
 
     suspend fun setAutoSyncEnabled(enabled: Boolean) {

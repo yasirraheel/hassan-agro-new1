@@ -773,7 +773,7 @@ private fun AuthenticatedBusinessApp(viewModel: AppViewModel) {
                                 onRestockProduct = viewModel::restockProduct,
                                 onDeleteProduct = viewModel::deleteProduct,
                                 onSaveVendor = viewModel::saveVendor,
-                                onDeleteVendor = viewModel::deleteVendor,
+                                onDeleteVendor = { vendorId, withProducts -> viewModel.deleteVendor(vendorId, withProducts) },
                                 onRecordVendorPayment = viewModel::recordVendorPayment,
                                 onSubmitStockReturn = viewModel::submitStockReturn,
                                 onApproveStockReturn = viewModel::approveStockReturn,

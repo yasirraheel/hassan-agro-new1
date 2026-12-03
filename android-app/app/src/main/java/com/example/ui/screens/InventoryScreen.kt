@@ -120,7 +120,7 @@ fun InventoryScreen(
     onRestockProduct: (String, Int, String, Long, Double?, Boolean, String, String?, String?, VendorPurchaseSettlementMode, String?) -> Unit,
     onDeleteProduct: (String) -> Unit,
     onSaveVendor: (VendorEntity) -> Unit,
-    onDeleteVendor: (String) -> Unit,
+    onDeleteVendor: (String, Boolean) -> Unit,
     onRecordVendorPayment: (String, Double, String, String, String?) -> Unit,
     onSubmitStockReturn: (String, String, String, Int, Double, Double, Double, String, String, String?) -> Unit,
     onApproveStockReturn: (String, StockReturnSettlementMode, String, String, String?) -> Unit,
@@ -213,20 +213,30 @@ fun InventoryScreen(
                 .fillMaxSize()
                 .widthIn(max = 760.dp)
         ) {
-            // Top Sub-Tab Switcher: Products | Vendors | Returns (with pending badge)
+            // Top Sub-Tab Switcher: Products | Vendors | Returns | Imports.
+            // Every pill must read as a pill in BOTH states: selected is the
+            // filled primary pill; unselected pills sit on the solid surface
+            // color with a defined border (the old translucent surfaceVariant
+            // fill was nearly invisible on the page background and the pills
+            // read as floating text). Labels are the plain tab names so all
+            // four fit fully without truncation; pending work on Returns /
+            // Imports is signalled by the warning fill + border, and the
+            // counts themselves are visible inside those tabs.
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 InventorySubTab.entries.forEach { tab ->
                     val selected = activeSubTab == tab
+                    val hasPending = (tab == InventorySubTab.RETURNS && pendingReturnCount > 0) ||
+                        (tab == InventorySubTab.IMPORTS && pendingImportDraftCount > 0)
                     val label = when (tab) {
-                        InventorySubTab.PRODUCTS -> "Products (${products.size})"
-                        InventorySubTab.VENDORS -> "Vendors (${vendors.size})"
-                        InventorySubTab.RETURNS -> if (pendingReturnCount > 0) "Returns ($pendingReturnCount)" else "Returns"
-                        InventorySubTab.IMPORTS -> if (pendingImportDraftCount > 0) "Imports ($pendingImportDraftCount)" else "Imports"
+                        InventorySubTab.PRODUCTS -> "Products"
+                        InventorySubTab.VENDORS -> "Vendors"
+                        InventorySubTab.RETURNS -> "Returns"
+                        InventorySubTab.IMPORTS -> "Imports"
                     }
                     Surface(
                         modifier = Modifier
@@ -237,24 +247,30 @@ fun InventoryScreen(
                         shape = RoundedCornerShape(12.dp),
                         color = when {
                             selected -> MaterialTheme.colorScheme.primary
-                            tab == InventorySubTab.RETURNS && pendingReturnCount > 0 -> semantic.warningBg
-                            tab == InventorySubTab.IMPORTS && pendingImportDraftCount > 0 -> semantic.warningBg
-                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                        }
+                            hasPending -> semantic.warningBg
+                            else -> MaterialTheme.colorScheme.surface
+                        },
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = when {
+                                selected -> MaterialTheme.colorScheme.primary
+                                hasPending -> semantic.warningFg.copy(alpha = 0.55f)
+                                else -> MaterialTheme.colorScheme.outline
+                            }
+                        )
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
                             Text(
                                 text = label,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                 color = when {
                                     selected -> MaterialTheme.colorScheme.onPrimary
-                                    tab == InventorySubTab.RETURNS && pendingReturnCount > 0 -> semantic.warningFg
-                                    tab == InventorySubTab.IMPORTS && pendingImportDraftCount > 0 -> semantic.warningFg
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    hasPending -> semantic.warningFg
+                                    else -> MaterialTheme.colorScheme.onSurface
                                 },
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false
                             )
                         }
                     }
@@ -600,6 +616,25 @@ private fun ProductStockCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+                if (product.isDraft) {
+                    // Imported, not yet completed: visible in the list with
+                    // its stock figure, but not sellable until completed.
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = LocalSemanticColors.current.warningBg
+                    ) {
+                        Text(
+                            text = "Draft",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = LocalSemanticColors.current.warningFg,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
                 if (business.trackExpiry) {
                     Spacer(Modifier.width(8.dp))
@@ -1184,17 +1219,14 @@ private fun ProductEditorDialog(
             }
         }
 
-        // Smart Cost & Owner Margin Calculator Card (no tax: tax applies once, at checkout)
+        // Smart Cost & Margin Calculator (no tax: tax applies once, at checkout).
+        // Flat section on the sheet itself (no tinted calculator box):
+        // hairline dividers above and below separate it from the form fields.
         val liveSuggestion = computeLiveSuggestion()
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1310,8 +1342,8 @@ private fun ProductEditorDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         Text(
             text = "Selling Prices ($currency) (Auto-filled & Editable)",

@@ -499,14 +499,10 @@ fun PosCheckoutSheet(
             }
         }
 
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        // Flat tax/discount section on the sheet itself (no tinted group box).
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -571,7 +567,6 @@ fun PosCheckoutSheet(
                         modifier = Modifier.weight(1f)
                     )
                 }
-            }
         }
 
         Surface(shadowElevation = 1.5.dp, 

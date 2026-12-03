@@ -196,6 +196,11 @@ data class ProductEntity(
     val performedByName: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
     val isDeleted: Boolean = false,
+    // Draft products come from CSV purchase imports: visible in the
+    // Products list with a Draft badge, NOT sellable in POS, and their
+    // stock only becomes available when the import line is completed
+    // (product form save or Imports approval posts the money once).
+    val isDraft: Boolean = false,
     val syncStatus: String = SyncStatus.PENDING.name
 ) {
     fun priceForTier(tier: PricingTier): Double = when (tier) {

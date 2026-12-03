@@ -156,6 +156,22 @@ interface ProductDao {
         syncStatus: String = SyncStatus.PENDING.name
     ): Int
 
+    // Vendor delete with the "vendor & products" scope: soft-deletes every
+    // active product linked to the vendor, with the same actor tracking and
+    // pending-sync marking as a single product delete.
+    @Query(
+        "UPDATE products SET isDeleted = 1, " +
+            "performedById = CASE WHEN :performedById != '' THEN :performedById ELSE performedById END, " +
+            "performedByName = CASE WHEN :performedByName != '' THEN :performedByName ELSE performedByName END, " +
+            "updatedAt = :timestamp, syncStatus = 'PENDING' WHERE vendorId = :vendorId AND isDeleted = 0"
+    )
+    suspend fun softDeleteByVendor(
+        vendorId: String,
+        timestamp: Long = System.currentTimeMillis(),
+        performedById: String = "",
+        performedByName: String = ""
+    ): Int
+
     @Query("SELECT * FROM products WHERE syncStatus = 'PENDING'")
     suspend fun getPendingSync(): List<ProductEntity>
 

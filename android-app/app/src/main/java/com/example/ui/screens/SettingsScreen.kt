@@ -697,21 +697,17 @@ fun SettingsScreen(
                             val isSelected = biz.id == activeBusiness.id
                             val bizTheme = AppThemeOption.fromKey(biz.themeKey)
                             val accentColor = if (semantic.isDark) bizTheme.darkPrimaryColor else bizTheme.primaryColor
-                            Surface(shadowElevation = 1.5.dp, 
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onSwitchBusiness(biz.id) }
-                                    .testTag("settings_business_card_${biz.id}"),
-                                shape = MaterialTheme.shapes.medium,
-                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                                else MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(
-                                    width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) accentColor else MaterialTheme.colorScheme.outlineVariant
-                                )
-                            ) {
+                            // Flat row on the settings list itself (no per-business
+                            // card box): name and pencil sit directly on the page,
+                            // rows are separated by a hairline divider and the
+                            // active business is marked by the check icon only.
+                            Column(modifier = Modifier.fillMaxWidth()) {
                                 Row(
-                                    modifier = Modifier.padding(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onSwitchBusiness(biz.id) }
+                                        .padding(vertical = 10.dp)
+                                        .testTag("settings_business_card_${biz.id}"),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     BusinessLogoAvatar(business = biz, size = 40.dp)
@@ -753,6 +749,7 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
                         }
                     }
@@ -946,10 +943,12 @@ private fun BusinessSoftResetCautionDialog(
             }
         }
     ) {
+        // NOTE: no verticalScroll here. FormScreenDialog already hosts its content in a
+        // vertically scrolling Column; a second nested scrollable was measured with
+        // infinite height constraints inside the dialog and crashed the app.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {

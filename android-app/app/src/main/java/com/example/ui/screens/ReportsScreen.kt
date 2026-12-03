@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -503,18 +504,16 @@ fun ReportsScreen(
                             }
                         }
 
-                        // Focused Month Callout Strip
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                        // Focused Month Callout: flat row on the chart card
+                        // itself (no tinted inner strip), hairline above it.
+                        HorizontalDivider(color = outlineColor)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
                                 Column {
                                     Text(
                                         text = activeBucket.yearMonth,
@@ -548,7 +547,6 @@ fun ReportsScreen(
                                         )
                                     }
                                 }
-                            }
                         }
 
                         MonthlyGroupedBarChart(
@@ -784,17 +782,18 @@ fun ReportsScreen(
                                 subtitle = "No transactions recorded for this month."
                             )
                         } else {
-                            adminSummaries.forEach { summary ->
-                                Surface(
-                                    shape = MaterialTheme.shapes.medium,
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            adminSummaries.forEachIndexed { index, summary ->
+                                // Flat row on the card itself (no tinted inner
+                                // box per person), hairline between rows.
+                                if (index > 0) {
+                                    HorizontalDivider(color = outlineColor)
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
                                         Box(
                                             modifier = Modifier
                                                 .size(34.dp)
@@ -838,7 +837,6 @@ fun ReportsScreen(
                                                 )
                                             }
                                         }
-                                    }
                                 }
                             }
                         }
@@ -1318,14 +1316,13 @@ private fun ExportCsvRow(
     onShare: () -> Unit,
     onSave: () -> Unit
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-    ) {
+    // Flat export row on the card itself (no tinted inner box), hairline above.
+    Column(modifier = Modifier.fillMaxWidth()) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(

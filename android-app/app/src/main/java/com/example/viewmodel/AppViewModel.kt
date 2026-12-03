@@ -880,6 +880,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 performedById = actor.userId,
                 performedByName = actor.userName
             )
+            // Completing a DRAFT product (from a CSV purchase import)
+            // through this form: the shared import approval path activates
+            // the product and posts the Stock Purchase expense + vendor
+            // payable exactly once. The manual settlement / expense blocks
+            // below belong to manual purchases and must not run for an
+            // import completion.
+            if (enriched.isDraft) {
+                val pendingItem = repository.getPendingImportItemForProduct(enriched.id)
+                if (pendingItem != null) {
+                    val completion = repository.approvePurchaseImportItem(
+                        pendingItem.id,
+                        actor.userId,
+                        actor.userName
+                    )
+                    if (completion.isSuccess) {
+                        emitMessage("Saved ${enriched.name} - import completed, stock active")
+                    } else {
+                        emitMessage("Saved ${enriched.name}, but import completion failed: ${completion.exceptionOrNull()?.message ?: "unknown error"}")
+                    }
+                    triggerAutoSyncIfEnabled()
+                    return@launch
+                }
+            }
             val currency = business.resolvedCurrency()
             val totalPurchaseCost = addedQty * enriched.purchasePrice
             val effectiveSettlement = if (enriched.vendorId.isNotBlank() && totalPurchaseCost > 0.0) {
@@ -1044,11 +1067,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun deleteVendor(vendorId: String) {
+    fun deleteVendor(vendorId: String, deleteProducts: Boolean = false) {
         viewModelScope.launch {
             val actor = authSession.value
-            repository.deleteVendor(vendorId, actor.userId, actor.userName)
-            emitMessage("Vendor removed")
+            repository.deleteVendor(vendorId, deleteProducts, actor.userId, actor.userName)
+            emitMessage(if (deleteProducts) "Vendor & products removed" else "Vendor removed")
             triggerAutoSyncIfEnabled()
         }
     }

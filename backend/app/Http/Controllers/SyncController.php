@@ -291,6 +291,9 @@ class SyncController extends Controller
                     $prodPayload['company'] = (string) ($p['company'] ?? '');
                     $prodPayload['policy'] = (string) ($p['policy'] ?? '');
                 }
+                if (Schema::hasColumn('products', 'is_draft')) {
+                    $prodPayload['is_draft'] = (bool) ($p['isDraft'] ?? false);
+                }
 
                 DB::table('products')->updateOrInsert(['id' => $prodId], $prodPayload);
 
@@ -1022,6 +1025,7 @@ class SyncController extends Controller
             'performedByName' => (string) ($p->performed_by_name ?? ''),
             'updatedAt' => (int) $p->updated_at_ms,
             'isDeleted' => (bool) $p->is_deleted,
+            'isDraft' => (bool) ($p->is_draft ?? false),
         ])->values();
 
         $invQuery = $timeFilter(DB::table('invoices'));
@@ -1177,8 +1181,15 @@ class SyncController extends Controller
 
         $purchaseImports = collect();
         $purchaseImportItems = collect();
+        // Purchase imports are intentionally NOT watermark-filtered: these are
+        // two small draft tables, and a draft created in the admin panel must
+        // always reach the app. With the incremental $since filter, any
+        // watermark that ever advanced past a panel draft's
+        // server_modified_at_ms (clock skew, a watermark stored by another
+        // call) made that draft permanently invisible to the app. A full
+        // return every pull is cheap and idempotent (the app upserts by id).
         if (Schema::hasTable('purchase_imports')) {
-            $piQuery = $timeFilter(DB::table('purchase_imports'));
+            $piQuery = DB::table('purchase_imports');
             if ($restrictBusinesses) {
                 $piQuery->whereIn('business_id', $allowed);
             }
@@ -1198,7 +1209,7 @@ class SyncController extends Controller
             ])->values();
         }
         if (Schema::hasTable('purchase_import_items')) {
-            $piiQuery = $timeFilter(DB::table('purchase_import_items'));
+            $piiQuery = DB::table('purchase_import_items');
             if ($restrictBusinesses) {
                 $piiQuery->whereIn('business_id', $allowed);
             }

@@ -125,15 +125,8 @@
                                         onclick='openLedgerModal(@json($v), @json($vTxs))'>Ledger ({{ $vTxs->count() }})</button>
                                 <button type="button" class="btn btn-sm"
                                         onclick='openVendorModal(@json($v))'>Edit</button>
-                                <form method="POST" action="{{ route('admin.vendors.delete', $v->id) }}" style="display:inline;"
-                                      data-confirm-title="Delete Vendor Account"
-                                      data-confirm-item="{{ $v->name }}"
-                                      data-confirm-message="Move this vendor to the Recycle Bin? Historical transactions remain recoverable in Activity Log."
-                                      data-confirm-btn="Delete Vendor">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button type="submit" class="btn btn-sm btn-danger">Delete</button>
-                                </form>
+                                <button type="button" class="btn btn-sm btn-danger"
+                                        onclick='openVendorDeleteModal(@json($v))'>Delete</button>
                             </td>
                         </tr>
                     @empty
@@ -371,6 +364,36 @@
     </div>
 </div>
 
+{{-- Vendor Delete Choice Modal: vendor only, or vendor + its products.
+     Ledger, invoices and expenses are financial history and are never deleted. --}}
+<div class="modal-backdrop" id="vendorDeleteModal">
+    <div class="modal">
+        <div class="card-header">
+            <h2 class="card-title">Delete Vendor?</h2>
+            <button type="button" class="btn btn-sm" onclick="closeModal('vendorDeleteModal')">✕</button>
+        </div>
+        <form id="vendorDeleteForm" method="POST" action="">
+            @csrf
+            @method('DELETE')
+            <p style="margin:0 0 8px;"><strong id="vdVendorName"></strong></p>
+            <p id="vdBalanceWarning" style="display:none; margin:0 0 8px; color:var(--danger); font-weight:600;"></p>
+            <p style="margin:0 0 6px; color:var(--muted); font-size:13px;">
+                <strong>Delete Vendor Only:</strong> the vendor is archived. Its products stay in stock,
+                and its ledger, invoices and expenses stay as history.
+            </p>
+            <p style="margin:0; color:var(--muted); font-size:13px;">
+                <strong>Delete Vendor &amp; Products:</strong> the vendor and all products linked to it are
+                archived. Ledger, invoices and expenses still stay as history. Nothing is permanently erased.
+            </p>
+            <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:18px; flex-wrap:wrap;">
+                <button type="button" class="btn" onclick="closeModal('vendorDeleteModal')">Cancel</button>
+                <button type="submit" class="btn btn-primary" name="delete_scope" value="vendor_only">Delete Vendor Only</button>
+                <button type="submit" class="btn btn-danger" name="delete_scope" value="vendor_and_products">Delete Vendor &amp; Products</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 {{-- Vendor Ledger Modal --}}
 <div class="modal-backdrop" id="ledgerModal">
     <div class="modal" style="max-width:780px;">
@@ -569,6 +592,24 @@ function openVendorModal(v = null) {
         form.reset();
     }
     openModal('vendorModal');
+}
+
+function openVendorDeleteModal(v) {
+    document.getElementById('vdVendorName').textContent = v.name || 'Vendor';
+    const form = document.getElementById('vendorDeleteForm');
+    form.action = vendorBaseUrl + '/' + v.id;
+    const bal = parseFloat(v.live_balance || 0);
+    const warn = document.getElementById('vdBalanceWarning');
+    if (bal < -0.01) {
+        warn.textContent = 'Warning: Payable outstanding to this vendor: Rs. ' + Math.abs(bal).toFixed(2);
+        warn.style.display = 'block';
+    } else if (bal > 0.01) {
+        warn.textContent = 'Warning: Advance held with this vendor: Rs. ' + bal.toFixed(2);
+        warn.style.display = 'block';
+    } else {
+        warn.style.display = 'none';
+    }
+    openModal('vendorDeleteModal');
 }
 
 function openPaymentModal(v) {

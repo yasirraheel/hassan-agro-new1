@@ -170,6 +170,10 @@ fun BillingScreen(
 
     val filteredProducts = remember(products, searchQuery, selectedCategory) {
         products.filter { p ->
+            // Draft products (from CSV imports) are never sellable: they
+            // stay out of POS until completed in the product form or
+            // approved from the Imports tab.
+            if (p.isDraft) return@filter false
             val matchesQuery = searchQuery.isBlank() ||
                 p.name.contains(searchQuery, ignoreCase = true) ||
                 p.brand.contains(searchQuery, ignoreCase = true) ||

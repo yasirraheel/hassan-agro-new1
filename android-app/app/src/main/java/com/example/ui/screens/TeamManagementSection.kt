@@ -720,24 +720,20 @@ private fun TeamUserEditorDialog(
             }
             val chosen = roles.firstOrNull { it.id == selectedRoleId }
             if (chosen != null) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "${chosen.name}: Included Access (${chosen.permissions.size})",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                        val labels = chosen.permissions.map { key ->
-                            permissionsCatalog.firstOrNull { it.key == key }?.label ?: key
-                        }
-                        Text(
-                            text = labels.joinToString(" • "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                // Flat text block on the sheet itself (no tinted info box).
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "${chosen.name}: Included Access (${chosen.permissions.size})",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    val labels = chosen.permissions.map { key ->
+                        permissionsCatalog.firstOrNull { it.key == key }?.label ?: key
                     }
+                    Text(
+                        text = labels.joinToString(" • "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         } else {

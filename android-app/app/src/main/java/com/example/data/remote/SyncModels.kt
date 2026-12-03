@@ -250,7 +250,8 @@ data class ProductDto(
     val performedById: String = "",
     val performedByName: String = "",
     val updatedAt: Long = 0L,
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+    val isDraft: Boolean = false
 )
 
 @JsonClass(generateAdapter = true)
@@ -587,7 +588,8 @@ fun ProductEntity.toDto() = ProductDto(
     performedById = performedById,
     performedByName = performedByName,
     updatedAt = updatedAt,
-    isDeleted = isDeleted
+    isDeleted = isDeleted,
+    isDraft = isDraft
 )
 
 fun ProductDto.toEntity() = ProductEntity(
@@ -615,6 +617,7 @@ fun ProductDto.toEntity() = ProductEntity(
     performedByName = performedByName,
     updatedAt = updatedAt,
     isDeleted = isDeleted,
+    isDraft = isDraft,
     syncStatus = SyncStatus.SYNCED.name
 )
 

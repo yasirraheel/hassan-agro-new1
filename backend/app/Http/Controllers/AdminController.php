@@ -950,6 +950,22 @@ class AdminController extends Controller
             $newProduct
         );
 
+        // Saving a DRAFT product through this form completes the import
+        // line: the shared approval path activates the product and posts
+        // the Stock Purchase expense + vendor payable exactly once.
+        if ($oldProduct && !empty($oldProduct->is_draft)) {
+            $finalize = $this->purchaseImports->finalizeDraftProduct(
+                $id,
+                $this->audit->actorFromAdminSession($request)
+            );
+            if (($finalize['ok'] ?? false) === true) {
+                return redirect()->route('admin.products')
+                    ->with('success', 'Product completed and activated. ' . (string) ($finalize['message'] ?? ''));
+            }
+            return redirect()->route('admin.products')
+                ->with('error', 'Product saved, but completing the import line failed: ' . (string) ($finalize['message'] ?? 'unknown error'));
+        }
+
         return redirect()->route('admin.products')->with('success', 'Product updated and synced.');
     }
 
@@ -1045,6 +1061,15 @@ class AdminController extends Controller
         ]);
 
         if ($oldProduct) {
+            // Deleting a DRAFT product from the list also voids its pending
+            // import line(s). A pending line never posted anything, so no
+            // stock, expense or balance changes follow from this.
+            if (!empty($oldProduct->is_draft)) {
+                $this->purchaseImports->voidPendingItemsForProduct(
+                    $id,
+                    $this->audit->actorFromAdminSession($request)
+                );
+            }
             $this->audit->record(
                 $this->audit->actorFromAdminSession($request),
                 'DELETE',
@@ -2760,6 +2785,13 @@ class AdminController extends Controller
         $now = $this->vendorLedger->nowMs();
         $actor = $this->audit->actorFromAdminSession($request);
 
+        // Delete scope chosen in the delete dialog: vendor only (default and
+        // safe), or vendor + its products. Ledger entries, invoices and
+        // expenses are financial history and are NEVER deleted either way.
+        // Everything is a soft delete with actor tracking.
+        $scope = (string) $request->input('delete_scope', 'vendor_only');
+        $withProducts = $scope === 'vendor_and_products';
+
         DB::table('vendors')->where('id', $id)->update([
             'is_deleted' => true,
             'performed_by_id' => (string) ($actor['id'] ?? ''),
@@ -2767,6 +2799,21 @@ class AdminController extends Controller
             'updated_at_ms' => $now,
             'server_modified_at_ms' => $now,
         ]);
+
+        $deletedProducts = 0;
+        if ($withProducts && Schema::hasColumn('products', 'vendor_id')) {
+            $deletedProducts = DB::table('products')
+                ->where('vendor_id', $id)
+                ->where('business_id', (string) $existing->business_id)
+                ->where('is_deleted', false)
+                ->update([
+                    'is_deleted' => true,
+                    'performed_by_id' => (string) ($actor['id'] ?? ''),
+                    'performed_by_name' => (string) ($actor['name'] ?? 'Admin'),
+                    'updated_at_ms' => $now,
+                    'server_modified_at_ms' => $now,
+                ]);
+        }
 
         $this->audit->record(
             $actor,
@@ -2778,10 +2825,14 @@ class AdminController extends Controller
             null,
             $existing,
             null,
-            "Deleted vendor account {$existing->name}"
+            $withProducts
+                ? "Deleted vendor account {$existing->name} and {$deletedProducts} linked product(s); ledger, invoices and expenses kept as history"
+                : "Deleted vendor account {$existing->name} (products and history kept)"
         );
 
-        return back()->with('success', "Vendor '{$existing->name}' moved to Recycle Bin.");
+        return back()->with('success', $withProducts
+            ? "Vendor '{$existing->name}' and {$deletedProducts} product(s) moved to Recycle Bin. Ledger and invoices kept."
+            : "Vendor '{$existing->name}' moved to Recycle Bin.");
     }
 
     public function storeVendorPayment(Request $request, string $id): RedirectResponse

@@ -49,6 +49,7 @@
                     <tr>
                         <td>
                             <strong>{{ $p->name }}</strong>
+                            @if(!empty($p->is_draft))<span class="badge badge-amber" style="margin-left:4px;">Draft</span>@endif
                             @if($p->pack_size)<span class="badge badge-gray" style="margin-left:4px;">{{ $p->pack_size }}</span>@endif
                             <div style="font-size:12px; color:var(--muted);">
                                 {{ $bizMap[$p->business_id]->name ?? 'Business' }}

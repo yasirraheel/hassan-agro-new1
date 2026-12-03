@@ -211,3 +211,121 @@ Team (TeamManagementSection):
 ### What Asif must do (round 3)
 1. Pull and deploy the backend as usual (no new migration this round).
 2. Rebuild the Android app in Android Studio to see the short labels and the crest on the sign-in screens.
+
+## Round 4: Reset Business crash fix (infinite-height scrollable)
+
+### The crash
+Rebuilding the app and running Settings -> Soft Reset Business crashed instantly with:
+"IllegalStateException: Vertically scrollable component was measured with an infinity maximum height constraints" inside a Dialog.
+
+### Root cause (one culprit)
+`BusinessSoftResetCautionDialog` in SettingsScreen.kt is hosted by `FormScreenDialog`, which is a full-screen Dialog whose Scaffold content is ALREADY a `Column(Modifier.verticalScroll(...))` (CommonComponents.kt). The reset dialog's own content added a SECOND `Column(Modifier.verticalScroll(...))` inside it. A nested vertical scrollable is measured with infinite max height by its scrolling parent, which Compose forbids, so the dialog crashed the moment it opened. This matches the stack trace exactly: Dialog -> Scaffold -> scroll Column -> inner scrollable measured with infinity.
+
+### The fix
+SettingsScreen.kt, `BusinessSoftResetCautionDialog`: removed `.verticalScroll(rememberScrollState())` from the inner content Column. Nothing else changed: the Column keeps its `fillMaxWidth`, `padding(16.dp)` and `spacedBy(12.dp)`, and scrolling is now handled solely by the FormScreenDialog host, so the dialog looks and behaves exactly as before, it just no longer crashes.
+
+### App-wide audit for the same pattern (all clear)
+Every `verticalScroll`, `LazyColumn` and `LazyVerticalGrid` in the app was mapped to its enclosing composable and host:
+- Remaining verticalScroll sites (6): the FormScreenDialog host itself (the one intended dialog scroll), the navigation drawer column, the InvoiceShareDialog text column, CloudSyncTab, the dashboard sale-detail dialog column, and the login form column. None of them contains a lazy list or another scrollable.
+- Every lazy list is either at a bounded screen/tab root (Dashboard, Reports, Expenses, Inventory products/vendors/returns/imports tabs, Billing invoices, Customers, Team section), given `Modifier.weight(1f)` (POS product grid), or given an explicit bounded height inside dialogs/pickers: vendor picker 260.dp, stock-return product picker 250.dp, POS customer picker heightIn max 360.dp. None sits inside a verticalScroll parent or inside another lazy list's item.
+- No `wrapContentSize(unbounded = true)` or custom infinite-constraint layout exists anywhere in the app source.
+- Recently changed code checked specifically: InventoryScreen (Import CSV button row is a plain Row; IMPORTS tab list is a bounded tab-root LazyColumn), PurchaseImportsSection (detail dialog uses FormScreenDialog with plain Column content and a forEach, no nested scrollable), and all Round 1 to 3 edited screens.
+
+### Verification (round 4)
+- Static audit only (no Android SDK on this machine): full-source grep of scrollable containers after the fix shows no verticalScroll parent with a LazyColumn/LazyVerticalGrid descendant, and no remaining nested verticalScroll inside any FormScreenDialog content.
+- Brace and parenthesis balance on the edited SettingsScreen.kt: balanced.
+- Asif's Android Studio rebuild is the runtime check: open Settings -> Soft Reset Business for Hassan Agro; the caution dialog should open and scroll normally.
+
+### What Asif must do (round 4)
+See the consolidated list at the end of this report (the round grew after this section was written: it now includes backend changes and one new migration).
+
+## Round 4 (continued): de-nesting re-audit
+
+Asif found the Settings business name row still rendered as a box inside a box, so the whole app was re-audited for the same pattern (a tappable/editable row, header or group box rendered as a nested card inside another card). A script scan for Surface/Card inside Surface/Card plus manual review found the following genuine instances, all flattened. Badges, chips and pills, avatar and icon tiles, selector fields, chart and receipt elements are single-purpose controls, not rows inside cards, and were deliberately kept, as in Round 5.
+
+- SettingsScreen.kt, Accessible Businesses rows (the spot Asif named): the per-business Surface card became a plain row on the settings list (avatar, name, sub-line, active check, pencil and delete buttons unchanged), with a hairline divider after each row.
+- VendorsAndReturnsSection.kt, vendor card action row: see the separate section below.
+- VendorsAndReturnsSection.kt, VendorEditorDialog "Opening Account Balance" group box: tinted Surface replaced with a flat column under a divider.
+- VendorsAndReturnsSection.kt, VendorPurchaseSettlementBox: tinted Surface root replaced with a flat column with a divider.
+- VendorsAndReturnsSection.kt, vendor ledger detail: "Pending Stock Return Approval" tinted warning Surface and "Opening Balance Base Entry" Surface replaced with flat rows (warning colors stay on icon and text).
+- VendorsAndReturnsSection.kt, StockReturnEditorDialog "Return Value Breakdown": tinted Surface replaced with a flat column between dividers.
+- InventoryScreen.kt, ProductEditorDialog "Smart Cost & Margin Calculator": tinted Surface replaced with a flat column between dividers. Contents unchanged.
+- PosCheckoutSheet.kt, "Apply Sales Tax / GST" section: tinted Surface replaced with a flat column; switch, preset chips and fields unchanged. The following "Payment Method" section card was deliberately kept: it is a standard single-level surface card on the sheet, consistent with Round 5.
+- ReportsScreen.kt: "Focused Month Callout Strip" became a flat row under a divider inside the chart card; "Transactions by Admin / Staff" per-person tinted rows became flat rows with hairline dividers; the Export CSV row became a flat column with a divider.
+- TeamManagementSection.kt, role "Included Access" info box in the user editor: tinted Surface replaced with a plain column of the same texts.
+
+## Round 4 (continued): vendor card action row
+
+From Asif's screenshot, the Vendors tab vendor card squeezed the "0 ledger entries" text, the Add Funds and Ledger buttons and a bare pencil icon into one cramped line. Fixed in VendorsAndReturnsSection.kt (VendorAccountCard): the entries count moved to its own line, and the actions sit on their own right-aligned row below it (Add Funds and Ledger as outlined buttons with non-wrapping labels, edit and delete icon buttons kept). Nothing else on the card changed.
+
+## Round 4 (continued): Requirement A, panel import drafts now reach the app
+
+Problem: drafts created in the admin panel never appeared in the app's IMPORTS tab.
+
+Investigation: the whole path was traced and exercised on an isolated rig (panel draft created through PurchaseImportService, then the real SyncController pull run the way the app calls it, then the app's DTO/DAO/tab query logic checked step by step). The normal path was already correct: a fresh pull returns panel drafts and their items, and the app stores and lists them.
+
+Root cause: the incremental sync watermark. The pull filtered purchase_imports and purchase_import_items by server_modified_at_ms >= the app's stored lastSyncTimestamp. If that watermark ever gets ahead of a panel draft's timestamp (clock skew between devices, or a watermark advanced by a call that does not apply pull data), the draft is skipped by that pull and by every later pull, forever, while everything else keeps syncing normally. Proven on the rig: with a watermark 60 seconds in the future, the panel draft was missed completely.
+
+Fix (SyncController pull): purchase_imports and purchase_import_items are no longer watermark-filtered. They are two small draft tables; the full set for the user's businesses is returned on every pull and the app upserts by id, so this is cheap and idempotent. All other tables keep the incremental watermark. After the fix the poisoned-watermark rig test passes (the draft is returned despite the future watermark), and the normal-path pull test still passes (one older check in that test, "incremental pull does not resend the first draft", no longer applies by design: imports are now always resent in full).
+
+Honest limitation: the exact live trigger on the production server could not be observed from here (no SSH); the root cause is proven on the rig and the fix removes the fragile link entirely, whichever way the watermark got ahead.
+
+## Round 4 (continued): Requirement B, vendor delete asks what happens to the data
+
+Both the app and the admin panel now ask at delete time. Nothing is ever hard-deleted; everything stays a soft delete with actor tracking.
+
+App (Vendors tab): tapping delete opens a choice dialog with the vendor name, an outstanding-balance warning when the balance is not zero ("Payable outstanding to this vendor: Rs. X" or "Advance held with this vendor: Rs. X"), and three options: "Delete Vendor Only" (the safe default), "Delete Vendor & Products" (error-colored), and Cancel.
+
+Panel (Vendors page): the Delete button now opens a dedicated delete modal with the same choice, the same balance warning (from the live balance), and the same two submit options plus Cancel.
+
+What each option does:
+
+| | Vendor only | Vendor & products |
+|---|---|---|
+| Vendor row | Soft-deleted (recycle bin, actor stamped) | Soft-deleted |
+| Products linked to the vendor | Stay in inventory, untouched; they keep the recorded vendor name as history | Soft-deleted too (app: ProductDao.softDeleteByVendor; panel: products with that vendor_id, actor stamped, sync timestamps updated so the app receives the deletes) |
+| Stock of those products | Unchanged | Leaves the active inventory with the products (soft delete, restorable) |
+| Expenses | Untouched | Untouched |
+| Vendor ledger / transactions | Untouched, full history stays | Untouched, full history stays |
+| Past invoices | Untouched | Untouched |
+
+## Round 4 (continued): Stock screen sub-tab pills
+
+The unselected sub-tab pills on the Stock screen read as floating text: their fill was surfaceVariant at 60 percent alpha, nearly invisible on the page background, and the labels (with counts, e.g. "Products (63)") truncated in the equal-width quarters.
+
+Fix (InventoryScreen.kt sub-tab row; this custom pill row exists only here - other screens use Material segmented controls, which already have proper fills and borders): unselected pills now sit on the solid surface color with a defined 1.dp outline border, visible in light and dark themes and on the EMERALD preset; the selected pill keeps the filled primary treatment; Returns/Imports with pending work keep the warning fill, now with a warning border so they also read as pills. Labels are the plain tab names (Products, Vendors, Returns, Imports) with tighter spacing, so all four fit fully with no truncation and no horizontal scrolling; the counts themselves are visible inside each tab.
+
+## Round 4 (continued): MAJOR, imported items are draft products in Products/Stock
+
+This supersedes the earlier "drafts only in Imports" presentation. The Imports view (panel page and app IMPORTS tab) remains for uploading and history; day-to-day draft handling now happens in the Products list itself.
+
+### How draft products are represented
+- A flag, not a separate table: `products.is_draft` (backend, new migration 2026_01_12_000000_add_is_draft_to_products, also self-healed by PurchaseImportService::ensureTablesExist) and `ProductEntity.isDraft` in the app (Room v7 to v8, MIGRATION_7_8). The link between a line and its draft product is the existing `purchase_import_items.product_id` column, now set at import time instead of only at approval.
+- On import (panel service, app repository - mirrored logic), every line materializes a draft product carrying the CSV values, UNLESS an active product already matches (below).
+- Draft products appear in the main Products/Stock list on both sides with a "Draft" badge (panel: amber badge next to the name; app: warning-colored Draft chip on the product card). In the app list they keep the normal edit (tap) and delete affordances.
+- Drafts are NOT sellable: the app POS product list filters drafts out (BillingScreen), and a draft's stock only becomes available when the line completes.
+
+### CSV to form field mapping (what the Add/Edit Product form shows pre-filled)
+The draft product IS the product row, so the existing form opens with these values already in place, exactly as a manually added product's would be: product name (with pack size in the name as imported, and the pack size field itself), brand, company, batch, quantity (as the stock figure), and cost per unit = Value / Quantity (as the purchase/cost price). Policy is stored on the product as internal info, as before, and never appears on customer invoices. Every other field (prices, expiry, barcode, category, thresholds) sits at the same empty/default state as a normal Add Product, for the admin to fill. The form itself was not restructured: no field added, removed or moved, and its pricing/margin calculator and tax behavior are untouched (the editor builds its save entity with copy() from the existing product, so the draft flag flows through the save unchanged until completion flips it).
+
+### Completion and the single-posting guard
+- Saving the form for a draft product completes the line: panel AdminController@updateProduct detects the product was a draft and calls PurchaseImportService::finalizeDraftProduct; the app AppViewModel.saveProduct detects isDraft and calls repository.approvePurchaseImportItem for the linked pending line. Both funnel into the SAME approval code path as the Imports view's Approve action.
+- Approval with a linked draft activates that product (is_draft off) WITHOUT adding stock again: the stock figure already carries the line quantity or the admin's form edit. It then posts the "Stock Purchase" expense for the item value and the STOCK_PURCHASE vendor transaction (signed -value, payable grows) exactly as before.
+- Exactly once is guaranteed three ways: the item must be PENDING to approve (a second attempt is rejected), the vendor transaction is guarded by its reference id (the item id), and approving from one entry point marks the item APPROVED so the other entry point sees nothing left to post.
+- Deleting a draft posts nothing, from either side and either list: deleting an import line (or a whole draft) voids its draft product; deleting a draft product from the Products list voids its pending import line(s). Both directions are implemented in the backend service and mirrored in the app repository.
+
+### The active-match case
+If a line matches an existing ACTIVE product (same business + name + pack size + batch, the existing approval match rule), NO draft product is created and the line carries no product link. It shows in the Imports view only until approved, and approval restocks the existing product exactly as it always did. There is never a duplicate product for an already-active item.
+
+### Panel specifics
+- Products page: the existing query already lists all non-deleted products, so drafts appear in the main list with the Draft badge; Edit opens the existing product form pre-filled from the draft row (expiry starts empty for drafts, the admin picks it during completion, as the form requires a date).
+- Product delete from the list: deleting a draft also voids its pending import line(s) via PurchaseImportService::voidPendingItemsForProduct.
+- Sync: products push/pull now carry is_draft/isDraft both ways, so panel drafts reach the app as drafts and app completions reach the panel as active products.
+
+### Verification (isolated rig, Four Brothers sample data)
+Backend service test, 22/22 checks passed: import of 4 sample lines created exactly 3 draft products (the 4th matched a pre-existing active product and got no draft); a draft carried the exact CSV values (stock 24, cost 855, batch, company) and its line was linked to it; no expenses or vendor transactions existed before completion; completing through finalizeDraftProduct (the form path) activated the product with stock unchanged at 24 (not doubled) and posted exactly Rs. 20,520 expense and -20,520 vendor payable; re-finalizing and re-approving posted nothing extra; approving a second line from the Imports path gave the identical end state (active, stock 48, totals 92,520); approving the active-match line restocked the existing product 5 to 25 with no duplicate; deleting a line soft-deleted its draft product and posted nothing; deleting a draft product from the list voided its line and posted nothing. Blade templates compile clean (view:cache). App side: static audit plus the full flow traced in code (no Android SDK here); all edited Kotlin files pass brace/paren balance.
+
+## What Asif must do (round 4, complete)
+1. Pull the repo, deploy the backend (deploy script) - this round includes ONE new migration (products.is_draft); the import service also self-heals the column, so imports work even before the migration runs, but run the deploy as usual.
+2. Rebuild the Android app in Android Studio (Room database moves to version 8; the migration is included).
+3. Retest: Soft Reset dialog opens without crashing; a panel-created import draft appears in the app IMPORTS tab after sync; a CSV import shows its items as Draft-badged products in the Stock list; a draft cannot be added to a POS sale; editing a draft opens the normal product form pre-filled, and saving it activates the product with the expense and vendor payable posted once; vendor delete offers the two choices with the balance warning.
