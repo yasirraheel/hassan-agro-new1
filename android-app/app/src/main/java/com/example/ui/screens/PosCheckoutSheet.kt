@@ -1260,21 +1260,26 @@ fun InvoiceShareDialog(
     val inv = event.invoiceWithItems.invoice
     val biz = event.business
     val currency = biz.resolvedCurrency()
-    // Share caption (WhatsApp + generic share text). Walk-ins keep the original
-    // one-line text byte-for-byte. A saved customer (customerId set) also gets
-    // his name with the bill details; when the invoice carries the Round 13
-    // dues snapshot, Previous Dues / Total Dues ride along after the bill total.
+    // Share caption (WhatsApp + generic share text). The message goes TO the
+    // customer, so it reads as a proper polite note addressed to him
+    // (Round 16, Asif's wording). A saved customer (customerId set) is greeted
+    // by name; a walk-in is greeted as "Dear Customer". When the invoice
+    // carries the Round 13 dues snapshot, Previous Dues / Total Dues ride
+    // along after the bill total.
     val caption = buildString {
-        append("Receipt #${inv.invoiceNumber} from ${biz.name}")
         if (inv.customerId.isNotBlank()) {
-            append(" | Customer: ${inv.customerName}")
+            append("Dear ${inv.customerName}, ")
+        } else {
+            append("Dear Customer, ")
         }
-        append(" | Total: ${Formatters.formatPkr(inv.grandTotal, currency)}")
+        append("your bill #${inv.invoiceNumber} from ${biz.name} is ready. ")
+        append("Bill Total: ${Formatters.formatPkr(inv.grandTotal, currency)}")
         val captionPrevDues = inv.previousDues
         val captionTotalDues = inv.totalDues
         if (captionPrevDues != null && captionTotalDues != null && !inv.isReturned) {
             append(" | Previous Dues: ${Formatters.formatPkr(captionPrevDues, currency)} | Total Dues: ${Formatters.formatPkr(captionTotalDues, currency)}")
         }
+        append(". Thank you for your business!")
     }
     val isThermalImageMode = event.style == InvoicePdfStyle.THERMAL_COUPON && event.imageFile != null
 

@@ -664,3 +664,28 @@ Static audit only (no Android SDK here; Asif's Android Studio build is the runti
 ### What Asif must do (round 15)
 1. Rebuild the Android app in Android Studio (no backend change, no migration this round).
 2. Check: complete a credit sale to a saved customer who already owes money and tap Send on WhatsApp - the message above the receipt image now shows his name, this bill's total, his previous dues and the total dues. Share a walk-in bill - the message is exactly the old one line.
+
+## Round 16 (2026-12-03): the share caption now reads as a proper message to the customer
+
+Asif: the Round 15 caption was a data string ("Receipt #HA-0014 from Hassan Agro | Customer: Raheel | ..."). The message goes TO the customer, so it must read as a proper, polite message addressed to him, not as labelled fields.
+
+### What changed (app-only, one file: PosCheckoutSheet.kt)
+- **Caption** (`InvoiceShareDialog`): rebuilt to a greeting template. A saved customer is addressed by name ("Dear Raheel, ..."); a walk-in is addressed as "Dear Customer". The bill total follows, and when the invoice carries the Round 13 dues snapshot (and the sale is not returned, the same guard as Round 15), the Previous Dues / Total Dues segment rides along after the bill total, still with the caption's own formatter (`formatPkr`, whole rupees). Without a snapshot, the message ends after the bill total.
+- **Email body**: untouched. It already opens as a proper letter ("Dear <name>,") and keeps its Round 15 dues lines.
+
+### Before / after (standard case: saved customer Raheel, previous dues Rs. 5,000, new credit sale total Rs. 2,000 fully unpaid, so total dues Rs. 7,000)
+Caption before:
+`Receipt #HA-0014 from Hassan Agro | Customer: Raheel | Total: Rs. 2,000 | Previous Dues: Rs. 5,000 | Total Dues: Rs. 7,000`
+Caption after:
+`Dear Raheel, your bill #HA-0014 from Hassan Agro is ready. Bill Total: Rs. 2,000 | Previous Dues: Rs. 5,000 | Total Dues: Rs. 7,000. Thank you for your business!`
+Saved customer without a dues snapshot:
+`Dear Raheel, your bill #HA-0014 from Hassan Agro is ready. Bill Total: Rs. 2,000. Thank you for your business!`
+Walk-in:
+`Dear Customer, your bill #HA-0014 from Hassan Agro is ready. Bill Total: Rs. 2,000. Thank you for your business!`
+
+### Verification
+Static audit only (no Android SDK here; Asif's Android Studio build is the runtime check). The edited caption block was re-read in full; the name comes from the invoice's saved customer exactly as Round 15 resolved it (`customerName` when `customerId` is set), and the dues segment keeps the Round 15 guard (snapshot present + not returned).
+
+### What Asif must do (round 16)
+1. Rebuild the Android app in Android Studio (no backend change, no migration this round).
+2. Check: share a credit bill of a saved customer who already owes money on WhatsApp - the message now greets him by name and shows the bill total, his previous dues and the total dues. Share a walk-in bill - the same message, greeted as "Dear Customer", with no dues segment.
