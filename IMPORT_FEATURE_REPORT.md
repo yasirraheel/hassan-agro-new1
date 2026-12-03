@@ -853,3 +853,27 @@ Vendors are wiped in a reset exactly like customers, together with their ledgers
 3. Check: open Settings -> Reset Business Data (or the panel's Reset Data) - the caution now lists what will be deleted and what will stay. Run a reset on a test business and confirm its tiers, tax presets, theme, categories and payment methods are exactly as before while products/customers/invoices are gone.
 
 Push note: Round 19's work was fully staged in this local copy but not yet pushed when Round 20 was pushed, so this commit also carries Round 19's already-written report section above and its tier-flag hunk in `HassanAgroRepository.kt` (the local file state both rounds were built on); Round 20's own changes are the reset wording in `SettingsScreen.kt` + `businesses.blade.php`, the SYNCED/PENDING honesty fix in the same repository function, and this section.
+
+## Round 21 (2026-12-04): Thermal receipt canvas height - footer and status stamp clear of the serrated edge
+
+Asif shared two receipts from the rebuilt app. HA-0017 (1 item, saved customer with dues snapshot): the zig-zag bottom edge cut straight through the "Thank you for your business!" line and the "*** CREDIT ***" stamp sat squeezed on the very bottom edge. HA-0018 (8 items, walk-in credit sale): the receipt grew taller and the footer was clear, but the "*** CREDIT ***" stamp still overlapped the zig-zag teeth.
+
+### Root cause (measured against the draw code, not guessed)
+
+`InvoicePdfGenerator.computeThermalPageHeight` did not budget the bottom of the receipt. Its base (166) roughly equals the draw position of the FOOTER line of a minimal receipt, so the closing stamp line, the text descent, the 6pt serrated teeth and the 10pt paper bottom margin were never accounted for; per-line allowances were also slightly off from the real draw increments in both directions. Replaying `drawThermalReceiptOnCanvas` line by line:
+
+- HA-0017: estimator gave page height 284; the draw code puts the footer baseline at 273 and the stamp baseline at exactly 284 (the page edge), while the teeth top edge sits at 268 - the teeth cut through the footer text and the stamp fell off the paper.
+- HA-0018: estimator gave 428; footer baseline 404 (clear), stamp baseline 415, teeth top edge 412 - the teeth cut through the middle of the stamp glyphs, exactly as in Asif's screenshot.
+
+### Fix (app-only, one function: InvoicePdfGenerator.kt)
+
+`computeThermalPageHeight` now mirrors the draw increments line for line (fixed part 176 = the exact baseline of the closing stamp for a minimal receipt, 22 per item, 10 per optional header/meta line, 11/12/23 for discount/tax/balance/dues rows), then adds an explicit 27pt bottom allowance: stamp descent + clear space + the 6pt serrated teeth + the 10pt paper bottom margin. The 280pt minimum height is unchanged, so small receipts look as before. Both the shared receipt PNG and the thermal PDF use this one function, so both are fixed.
+
+### Verification
+
+Static audit only (no Android SDK here; Asif's Android Studio build is the runtime check). A line-by-line simulation of the draw code against the new estimator passes for every configuration, always with 8.5pt clearance between the stamp glyphs and the teeth top edge once past the minimum height: HA-0017 exact (height 284 -> 311), HA-0018 exact (428 -> 442), walk-in cash minimal (280 floor kept), full configuration with discount, notes, phone and tax ID at 8 and at 20 items, a returned invoice (no balance/dues rows), and a cash sale carrying only the previous-dues snapshot. Brace/paren/bracket balance 0 on the edited file. No backend change, no migration, no Room change.
+
+### What Asif must do (round 21)
+
+1. Rebuild the Android app in Android Studio (app-only change; no backend deploy, no migration).
+2. Check: share a credit receipt as an image - the "Thank you" line and the "*** CREDIT ***" stamp now sit fully on the white paper with clear space above the zig-zag edge, on short and long receipts alike.

@@ -80,18 +80,29 @@ object InvoicePdfGenerator {
     ): Int {
         val invoice = invoiceWithItems.invoice
         val items = invoiceWithItems.items
-        var estimatedHeight = 166f + (items.size * 24f)
-        if (business.tagline.isNotBlank()) estimatedHeight += 11f
-        if (business.address.isNotBlank()) estimatedHeight += 11f
-        if (business.phone.isNotBlank()) estimatedHeight += 11f
-        if (business.taxId.isNotBlank()) estimatedHeight += 11f
-        if (invoice.customerPhone.isNotBlank()) estimatedHeight += 11f
-        if (invoice.performedByName.isNotBlank()) estimatedHeight += 11f
-        if (invoice.discountAmount > 0.0) estimatedHeight += 12f
-        if (invoice.taxEnabled && invoice.taxRatePercent > 0.0) estimatedHeight += 12f
-        if (invoice.balanceDue > 0.01 && !invoice.isReturned) estimatedHeight += 14f
-        if (invoice.previousDues != null && !invoice.isReturned) estimatedHeight += 24f
-        if (invoice.notes.isNotBlank()) estimatedHeight += 16f
+        // Mirror drawThermalReceiptOnCanvas line by line: the sum below is the
+        // exact baseline of the closing "*** STATUS ***" stamp. The old base
+        // (166) stopped at the footer line, so the stamp landed on the page
+        // edge and the serrated teeth cut through the footer text whenever a
+        // receipt carried the optional rows (HA-0017: height 284, stamp
+        // baseline 284, teeth top edge 268).
+        var estimatedHeight = 176f + (items.size * 22f)
+        if (business.tagline.isNotBlank()) estimatedHeight += 10f
+        if (business.address.isNotBlank()) estimatedHeight += 10f
+        if (business.phone.isNotBlank()) estimatedHeight += 10f
+        if (business.taxId.isNotBlank()) estimatedHeight += 10f
+        if (invoice.customerPhone.isNotBlank()) estimatedHeight += 10f
+        if (invoice.performedByName.isNotBlank()) estimatedHeight += 10f
+        if (invoice.discountAmount > 0.0) estimatedHeight += 11f
+        if (invoice.taxEnabled && invoice.taxRatePercent > 0.0) estimatedHeight += 11f
+        if (invoice.balanceDue > 0.01 && !invoice.isReturned) estimatedHeight += 12f
+        if (invoice.previousDues != null && !invoice.isReturned) estimatedHeight += 23f
+        if (invoice.notes.isNotBlank()) estimatedHeight += 11f
+        // Bottom allowance below the stamp baseline: text descent, clear
+        // space, the 6pt serrated teeth and the 10pt paper bottom margin, so
+        // the footer and stamp always sit fully on the paper, however many
+        // items the receipt has.
+        estimatedHeight += 27f
         return estimatedHeight.coerceAtLeast(280f).toInt()
     }
 
