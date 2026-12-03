@@ -440,3 +440,32 @@ Root cause: the card's actions Row held four non-wrapping OutlinedButtons (about
 
 ### Correction (after round 7)
 - Dashboard owner line corrected per Asif's explicit instruction: the "units sold" third segment is removed from the ALL TIME NET PROFIT card; the line now shows only "<Owner Name> • Business Owner". (Round 7's maxLines change was the opposite of the instruction and is reverted.)
+
+## Round 8 (2026-12-03): card action buttons back on ONE row, compact standard
+
+Asif's correction to rounds 5-7: the icons were removed from buttons precisely to GAIN space, so wrapping Delete onto its own line (the Round 7 FlowRow safety net) defeats the purpose. On his rebuilt app the product card showed Return / Restock / Edit on line one and Delete alone at the bottom-right of the card, half covered by the + FAB. The real culprits were geometry: 8.dp FlowRow gaps PLUS stray 6.dp spacers between buttons (14.dp effective gaps) on the product card, and 12.dp horizontal content padding per side on the vendor and customer buttons.
+
+### The compact card-action standard (app-wide, all card action rows)
+- Gap between action buttons: **6.dp** (single spacedBy, no extra spacer elements).
+- Button horizontal content padding: **8.dp per side** (vertical stays 4.dp).
+- Labels text-only (icons already removed in round 7); font size, outlined style, heights (34.dp product, 36.dp vendor/customer) and Delete's error tint all unchanged.
+
+### Changes
+- **Product card** (InventoryScreen, ProductStockCard): FlowRow replaced by a single right-aligned Row with the standard above; the three stray 6.dp spacers between buttons removed; all four buttons (Return / Restock / Edit / Delete) at 8.dp horizontal padding. Return still only shows when stock > 0.
+- **Vendor card** (VendorsAndReturnsSection, VendorAccountCard): FlowRow replaced by the same single Row; Add Funds / Ledger / Edit / Delete padding cut from 12.dp to 8.dp per side.
+- **Customer card** (CustomersTabContent, CustomerDirectoryCard): was already a single Row; brought to the same standard (spacedBy 6.dp instead of Arrangement.End + manual spacers, padding 12.dp to 8.dp per side). New Bill keeps its filled style. Choice: single row, not the 2-row grid - its three short labels need barely two-thirds of the row (math below).
+- The now-unused FlowRow imports were removed from InventoryScreen.kt and VendorsAndReturnsSection.kt. Click handlers and every testTag are unchanged; this round is layout only. None of the three cards has a fixed height (Surface + Column with 14.dp padding), so nothing can clip the row.
+
+### Width math (why one row fits, no 2x2 fallback needed anywhere)
+All three lists pad 16.dp per side and all three cards pad 14.dp per side, so at the smallest common phone width, 360.dp, every actions row gets 360 - 32 - 28 = **300.dp**. Button widths at labelMedium with the tightened padding, using Material3's 58.dp button minimum width as the floor where the label is short:
+- Product: Return 58 + Restock 64 + Edit 58 + Delete 58 = 238, + 3 gaps x 6 = **256 of 300.dp** (44.dp spare; even at a pessimistic 70.dp per button it is 298 of 300).
+- Vendor: Add Funds 80 + Ledger 58 + Edit 58 + Delete 58 = 254, + 18 = **272 of 300.dp** (28.dp spare).
+- Customer: New Bill 67 + Edit 58 + Delete 58 = 183, + 2 gaps x 6 = **195 of 300.dp** (105.dp spare).
+The 2-by-2 grid fallback was therefore NOT used on any card; there is no 3+1 dangling wrap left.
+
+### Verification
+Static audit only (no Android SDK here; Asif's Android Studio build is the runtime check). Brace/paren/bracket balance 0 on all three edited Kotlin files (string/comment-aware count). Before -> after, per card: product FlowRow (8.dp gaps + 6.dp spacers, 10.dp padding, Delete wrapped alone) -> single Row (6.dp gaps, 8.dp padding); vendor FlowRow (8.dp gaps, 12.dp padding) -> single Row (6.dp gaps, 8.dp padding); customer plain Row (manual 6.dp spacers, 12.dp padding) -> single Row on the same standard.
+
+### What Asif must do (round 8)
+1. Rebuild the Android app in Android Studio (no backend change, no migration this round).
+2. Check the product, vendor and customer cards: all action buttons on one line, evenly spaced, Delete fully visible beside Edit.

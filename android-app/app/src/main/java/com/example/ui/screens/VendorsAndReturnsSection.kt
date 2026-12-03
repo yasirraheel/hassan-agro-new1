@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -896,18 +895,21 @@ private fun VendorAccountCard(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            // FlowRow, not a plain Row: the four text buttons can exceed a
-            // narrow card's width, and a plain Row starved the LAST button
-            // (Delete collapsed into a thin sliver). Wrapping keeps every
-            // button at its full size, right-aligned on each line.
-            FlowRow(
+            // One single row for all four actions (compact card-action
+            // standard, app-wide: 6.dp gaps between buttons, 8.dp
+            // horizontal content padding per side, text-only labels).
+            // The old FlowRow could wrap Delete alone onto a second
+            // line; with the icons gone and the padding tightened
+            // (was 12.dp per side) the four labels fit one row even
+            // at 360.dp wide.
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(shape = RoundedCornerShape(12.dp),
                     onClick = onRecordPayment,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
                         .height(36.dp)
                         .testTag("vendor_add_payment_btn_${vendor.id}")
@@ -916,7 +918,7 @@ private fun VendorAccountCard(
                 }
                 OutlinedButton(shape = RoundedCornerShape(12.dp),
                     onClick = onOpenLedger,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
                         .height(36.dp)
                         .testTag("vendor_ledger_btn_${vendor.id}")
@@ -925,7 +927,7 @@ private fun VendorAccountCard(
                 }
                 OutlinedButton(shape = RoundedCornerShape(12.dp),
                     onClick = onEdit,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
                         .height(36.dp)
                         .testTag("vendor_edit_btn_${vendor.id}")
@@ -936,7 +938,7 @@ private fun VendorAccountCard(
                     onClick = onDelete,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
                         .height(36.dp)
                         .testTag("vendor_delete_btn_${vendor.id}")

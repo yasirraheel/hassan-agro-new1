@@ -412,15 +412,19 @@ private fun CustomerDirectoryCard(
                 }
             }
 
+            // One single row, same compact card-action standard as the
+            // product and vendor cards: 6.dp gaps, 8.dp horizontal
+            // content padding, text-only labels. The three labels
+            // (New Bill / Edit / Delete) fit one row with room to spare.
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (canCreateSale) {
                     Button(shape = RoundedCornerShape(12.dp), 
                         onClick = onBillNow,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier
                             .height(36.dp)
                             .testTag("bill_customer_${customer.id}")
@@ -428,24 +432,22 @@ private fun CustomerDirectoryCard(
                         Text("New Bill", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                     }
                 }
-                Spacer(Modifier.width(6.dp))
                 OutlinedButton(
                     shape = RoundedCornerShape(12.dp),
                     onClick = onEdit,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
                         .height(36.dp)
                         .testTag("edit_customer_${customer.id}")
                 ) {
                     Text("Edit", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 }
-                Spacer(Modifier.width(6.dp))
                 OutlinedButton(
                     shape = RoundedCornerShape(12.dp),
                     onClick = onDelete,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
                         .height(36.dp)
                         .testTag("delete_customer_${customer.id}")

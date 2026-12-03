@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -651,49 +650,50 @@ private fun ProductStockCard(
             }
 
             Spacer(Modifier.height(8.dp))
-            // FlowRow: on narrow cards the four action buttons overflow a
-            // plain Row and the last one (Delete) gets crushed; wrapping
-            // keeps every button whole, right-aligned per line.
-            FlowRow(
+            // One single row for all four actions (compact card-action
+            // standard, app-wide: 6.dp gaps between buttons, 8.dp
+            // horizontal content padding per side, text-only labels).
+            // With the icons gone and the padding tightened, the four
+            // labels fit one row even at 360.dp wide; the old FlowRow
+            // wrapped Delete alone onto a second line, dangling at the
+            // card's bottom-right under the + FAB.
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 if (product.stockQty > 0) {
                     OutlinedButton(shape = RoundedCornerShape(12.dp),
                         onClick = onReturnStock,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                         modifier = Modifier
                             .height(34.dp)
                             .testTag("product_return_btn_${product.id}")
                     ) {
                         Text("Return", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                     }
-                    Spacer(Modifier.width(6.dp))
                 }
-                OutlinedButton(shape = RoundedCornerShape(12.dp), 
+                OutlinedButton(shape = RoundedCornerShape(12.dp),
                     onClick = onRestock,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier.height(34.dp)
                 ) {
                     Text("Restock", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 }
-                Spacer(Modifier.width(6.dp))
                 OutlinedButton(shape = RoundedCornerShape(12.dp),
                     onClick = onEdit,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
                         .height(34.dp)
                         .testTag("product_edit_btn_${product.id}")
                 ) {
                     Text("Edit", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 }
-                Spacer(Modifier.width(6.dp))
                 OutlinedButton(shape = RoundedCornerShape(12.dp),
                     onClick = onDelete,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier
                         .height(34.dp)
                         .testTag("product_delete_btn_${product.id}")
