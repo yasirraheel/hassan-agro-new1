@@ -281,10 +281,10 @@
                     CAUTION: Resetting "<span id="resetBizNameDisplay"></span>"
                 </div>
                 <div style="font-size:12.5px; color:var(--text); line-height:1.5;">
-                    This will clear ALL operational entries (Inventory Products, POS Invoices, Customers, Expenses, Vendor Accounts, Vendor Ledger &amp; Stock Returns) so this business starts completely fresh like a newly created business.
+                    This will DELETE all business data: Inventory Products &amp; stock, POS Invoices &amp; sales, Customers, Expenses, Vendor Accounts with their ledgers &amp; balances, Stock Returns and Purchase Import records.
                 </div>
                 <div style="font-size:12px; color:var(--muted); margin-top:6px;">
-                    <strong>Safe Soft-Reset Backup:</strong> All cleared data is preserved in a server backup snapshot so an Admin can restore the full business later if needed. Business name, theme, settings, and owner login remain untouched.
+                    <strong>Safe Soft-Reset Backup:</strong> All cleared data is preserved in a server backup snapshot so an Admin can restore the full business later if needed. What will NOT change: pricing tiers &amp; their percentages, tax presets, theme &amp; brand colors, product &amp; expense categories, payment methods, default margin settings, business profile and owner login all stay exactly as they are.
                 </div>
             </div>
 

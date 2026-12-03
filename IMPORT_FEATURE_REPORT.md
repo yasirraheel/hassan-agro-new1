@@ -810,3 +810,46 @@ Selling Prices
 1. Deploy the backend (ONE new migration: 2026_01_15) - this also runs any still-pending earlier migrations (2026_01_13 / 2026_01_14) if they have not run yet.
 2. Rebuild the Android app in Android Studio (Room v11).
 3. Check: in Customize Business change a tier's step % (e.g. Retail 5 -> 7) and open Stock or POS - every Auto product's price for that tier has already moved; a price you once typed by hand on any product has NOT moved. Add a new tier and it is priced everywhere at once. Open a product's Edit: no calculator heading, no Recalculate button, no Auto/Custom words - just the tier fields labelled like "Retail (7%)".
+
+## Round 20 (2026-12-03): Business Reset wipes ONLY operational data - configuration is untouchable, on both sides and across sync
+
+Asif's rule, stated plainly: resetting a business clears the records created by doing business, and must NEVER destroy the business's setup. Whatever he configured - pricing tiers and their percentages, tax presets, theme and colors, categories, payment methods, margin defaults, business profile - stays same to same after a reset, in the app and in the admin panel, and a reset on one side must not carry a settings wipe to the other side through sync.
+
+### Audit: what the reset actually did before this round (code-verified, both sides)
+
+The reset already had the right shape: one shared backend service (`BusinessResetService::softResetBusiness`) behind BOTH entry points (panel `AdminController::resetBusiness`, API `SyncController::resetBusiness` for the app), and the app additionally wipes its local Room copies of the same sets. All configuration lives on the `businesses` row itself (server) / `BusinessEntity` (app), and no reset path modified that row beyond bumping its two timestamps. The audit table:
+
+| WIPED by reset (soft-delete, identical on server, panel and app) | PRESERVED (never touched by any reset path) |
+|---|---|
+| products (incl. drafts and their stock) | The whole business profile: name, tagline, phone, email, address, tax id, invoice prefix & footer, default tax rate |
+| invoices / sales (orders) | Pricing tiers: `pricing_tiers_json` (the Round 18 dynamic list incl. custom names & step %), legacy tier labels and `pricing_rules_json` (default margin mode/value + steps) |
+| customers | Tax presets (`tax_presets_json`) |
+| expenses | Theme (`theme_key`) and the panel's brand/palette settings |
+| vendors + vendor_transactions (ledgers & balances) | Product categories & expense categories |
+| stock_returns | Payment methods |
+| purchase_imports + purchase_import_items | Business type preset, currency, track expiry/batch switches & field labels, logo, owner link |
+| | Team roles (global + per-business), staff users & logins, app settings, authorized apps, audit log, and the reset backup snapshots themselves |
+
+Two audit notes:
+- **Invoice items** (`invoice_items`) have no business_id / is_deleted columns anywhere in the system and are never deleted by any flow; after a reset their parent invoices are soft-deleted, and every read path (panel invoice views, Profit & Loss, sync pull, the app's invoice relation) reaches items only through a non-deleted invoice, so the orphaned rows are inert. They are deliberately retained: a snapshot restore un-deletes the invoices and their items reattach exactly (rig-proven below).
+- **Sync cannot carry a settings wipe in either direction.** An app reset never modifies or marks the business row PENDING, so no configuration change is pushed; the reset also stamps the reset time into `updated_at_ms` of every wiped row AND of the business row, and both push handlers (server) and pull handlers (app) are last-write-wins on that timestamp - so a stale pre-reset push from any device is skipped on the server, and post-reset pulls apply the deletes on phones. One system-wide LWW caveat, not specific to reset: a record whose `updated_at_ms` is NEWER than the reset moment (genuinely edited after the reset on another device, or a device clock running ahead of the server) wins over the reset; and records created offline on a phone that had never synced before a PANEL reset are unknown to the server and arrive as new data on that phone's next push (an app-initiated reset is immune - the app pushes pending changes before calling the reset endpoint).
+
+### Vendor decision (Asif, confirmed 2026-12-03)
+Vendors are wiped in a reset exactly like customers, together with their ledgers and balances (vendor balances derive from the wiped purchases, so keeping the vendors would keep meaningless balances). This was already the behavior; Asif confirmed it as his choice - it is not an open question.
+
+### What was fixed this round
+1. **Caution wording, app and panel.** Both dialogs previously said the business would start "fresh/clean like a newly created business" - which wrongly implies preset defaults come back - and only vaguely promised "settings remain untouched". The app Danger Zone card, the app caution dialog and the panel reset modal now state the two lists plainly: what will be DELETED (products and stock, invoices and sales, customers, expenses, vendors with their ledgers and balances, stock returns, purchase import records) and what will NOT change (pricing tiers and their percentages, tax presets, theme and brand colors, product and expense categories, payment methods, default margin settings, business profile and owner login). Buttons remain text-only, as everywhere.
+2. **App reset honesty fix (`HassanAgroRepository.softResetBusiness`).** The flow pushes pending changes, calls the server reset, then soft-deletes locally. It marked the local deletes SYNCED whenever the server reset succeeded - even when the pre-reset push had FAILED, in which case records that exist only on that phone would be stranded: never delivered to the server and missing from the restore snapshot. The push result is now captured, and local deletes are marked SYNCED only when the server reset ran AND the pre-reset push actually landed; otherwise they stay PENDING and the next sync delivers them.
+3. No backend logic change was needed: the service already preserved configuration exactly; the panel reset exists and already used the same service with identical behavior.
+
+### Verification (isolated rig, SQLite copy of the real backend; production untouched)
+- Backend rig **45/45** through the real controllers: seeded a business with 5 dynamic tiers (incl. "Dealer", custom steps), 3 tax presets, CRIMSON theme, custom product/expense categories, custom payment methods, margin rules, plus 11 operational records (2 products incl. a draft, customer, invoice + item, expense, vendor with 2 ledger entries, stock return, purchase import + item) and a control business. API reset (the app's path) cleared exactly 11; every operational table had 0 active rows for the business while a second business stayed fully untouched; **the businesses row was byte-identical after the reset except the two timestamps**; pull returned the config JSONs verbatim and the wiped rows as deleted; a stale pre-reset push (old theme/tiers/taxes on the business, and an un-delete of a wiped product) changed nothing on the server; the panel reset (`AdminController`, ADMIN_PANEL snapshot) behaved identically on a third business; a snapshot restore brought all 11 records back with the configuration still intact.
+- Panel Playwright **9/9** at 1366px and 390px: login, businesses page, reset modal opens with the new DELETE / will-NOT-change wording, no horizontal overflow at either width (screenshot-checked).
+- App side static audit only (no Android SDK here): brace/paren/bracket balance 0 on both edited Kotlin files; the reset's DAO wipe list matches the backend table list one to one.
+
+### What Asif must do (round 20)
+1. Deploy the backend (this round changes only the panel's businesses view text - NO new migration; if Round 19's migration `2026_01_15` is not deployed yet it still goes with Round 19's deploy).
+2. Rebuild the Android app in Android Studio (no Room change this round).
+3. Check: open Settings -> Reset Business Data (or the panel's Reset Data) - the caution now lists what will be deleted and what will stay. Run a reset on a test business and confirm its tiers, tax presets, theme, categories and payment methods are exactly as before while products/customers/invoices are gone.
+
+Push note: Round 19's work was fully staged in this local copy but not yet pushed when Round 20 was pushed, so this commit also carries Round 19's already-written report section above and its tier-flag hunk in `HassanAgroRepository.kt` (the local file state both rounds were built on); Round 20's own changes are the reset wording in `SettingsScreen.kt` + `businesses.blade.php`, the SYNCED/PENDING honesty fix in the same repository function, and this section.

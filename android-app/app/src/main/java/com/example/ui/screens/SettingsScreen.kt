@@ -776,7 +776,7 @@ fun SettingsScreen(
                                         )
                                     }
                                     Text(
-                                        text = "Start '${activeBusiness.name}' fresh like a newly created business by clearing all its products, invoices, customers, expenses, vendors, ledger entries, and returns. A full backup snapshot is saved on the server so an Admin can restore the business anytime.",
+                                        text = "Clear all business data of '${activeBusiness.name}': products, invoices, customers, expenses, vendors, ledger entries, and returns. Your setup stays untouched: pricing tiers, tax presets, theme, categories, payment methods and margins remain exactly as they are. A full backup snapshot is saved on the server so an Admin can restore the business anytime.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -966,7 +966,12 @@ private fun BusinessSoftResetCautionDialog(
                         )
                     }
                     Text(
-                        text = "This will clear ALL operational entries so '${business.name}' starts clean like a newly created business. Business name, theme, settings, and owner login remain untouched.",
+                        text = "This will DELETE all business data of '${business.name}': products and stock, invoices and sales, customers, expenses, vendors with their ledgers and balances, stock returns and purchase import records.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    Text(
+                        text = "Your setup will NOT change: pricing tiers and their percentages, tax presets, theme and brand colors, product and expense categories, payment methods, default margin settings, business profile and owner login all stay exactly as they are.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onErrorContainer
                     )
