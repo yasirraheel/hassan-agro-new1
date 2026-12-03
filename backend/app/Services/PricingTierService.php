@@ -329,6 +329,240 @@ class PricingTierService
     }
 
     /**
+     * Round 19: how far a stored price may sit from the live
+     * suggestion and still count as calculator-made (Auto). Whole
+     * rupees only: suggestions are whole rupees (Round 9), and older
+     * stored prices can carry a sub-rupee rounding artifact (the
+     * pre-Round-9 calculator stored 1102.50 where today's suggestion
+     * is 1103), so a difference of one rupee or less is rounding,
+     * never a deliberate user price.
+     */
+    public const CUSTOM_TOLERANCE = 1.0;
+
+    /**
+     * The business's owner margin (mode + value) from its pricing
+     * rules, with the historical defaults.
+     *
+     * @param  object|array|null  $business
+     * @return array{0: string, 1: float}
+     */
+    public static function businessMargin($business): array
+    {
+        $mode = 'PERCENT';
+        $value = 5.0;
+        $raw = null;
+        if (is_array($business)) {
+            $raw = $business['pricing_rules_json'] ?? null;
+        } elseif (is_object($business)) {
+            $raw = $business->pricing_rules_json ?? null;
+        }
+        if (is_string($raw) && trim($raw) !== '') {
+            $decoded = json_decode($raw, true);
+            if (is_array($decoded)) {
+                if (!empty($decoded['ownerMarginMode'])) {
+                    $mode = strtoupper((string) $decoded['ownerMarginMode']);
+                }
+                if (isset($decoded['ownerMarginValue'])) {
+                    $value = max(0.0, (float) $decoded['ownerMarginValue']);
+                }
+            }
+        }
+        return [$mode, $value];
+    }
+
+    /**
+     * Live calculator suggestions for one product in its business:
+     * the product's CURRENT purchase cost run through the business's
+     * CURRENT margin settings and CURRENT tier steps.
+     *
+     * @param  object|array  $product
+     * @param  object|array|null  $business
+     * @param  array<int, array{id: string, name: string, step: float}>|null  $tiers
+     * @return array<string, float>
+     */
+    public static function suggestionsFor($product, $business, ?array $tiers = null): array
+    {
+        $tiers = $tiers ?? self::resolveTiers($business);
+        [$mode, $value] = self::businessMargin($business);
+        $cost = is_array($product)
+            ? (float) ($product['purchase_price'] ?? 0)
+            : (float) ($product->purchase_price ?? 0);
+        return self::suggestedPrices($cost, $mode, $value, $tiers);
+    }
+
+    /**
+     * The product's RECORDED per-tier Custom flags from
+     * products.tier_price_custom_json (Round 19): a map of
+     * tierId => true holding ONLY the Custom tiers. Returns null
+     * when nothing was ever recorded (column missing, blank or
+     * invalid) - callers then fall back to inference
+     * (see inferCustomFlags). Both the object form written by
+     * current builds ({"RETAIL": true}) and a plain list of tier
+     * ids (["RETAIL"]) are accepted on read.
+     *
+     * @param  object|array  $product
+     * @return array<string, bool>|null
+     */
+    public static function decodeCustomFlags($product): ?array
+    {
+        $raw = null;
+        if (is_array($product)) {
+            $raw = $product['tier_price_custom_json'] ?? null;
+        } elseif (is_object($product)) {
+            $raw = $product->tier_price_custom_json ?? null;
+        }
+        if (is_array($raw)) {
+            $decoded = $raw;
+        } elseif (is_string($raw) && trim($raw) !== '') {
+            $decoded = json_decode($raw, true);
+        } else {
+            return null;
+        }
+        if (!is_array($decoded)) {
+            return null;
+        }
+        $flags = [];
+        foreach ($decoded as $key => $value) {
+            if (is_int($key)) {
+                // List form: the value is the tier id.
+                $id = strtoupper(trim((string) $value));
+                if ($id !== '') {
+                    $flags[$id] = true;
+                }
+            } elseif ($value) {
+                $id = strtoupper(trim((string) $key));
+                if ($id !== '') {
+                    $flags[$id] = true;
+                }
+            }
+        }
+        return $flags;
+    }
+
+    /**
+     * Encode Custom flags for storage: a JSON object holding only
+     * the Custom tiers ({} when none are Custom - which still marks
+     * the product as "flags recorded", distinct from never
+     * recorded).
+     *
+     * @param  array<string, bool>  $flags
+     */
+    public static function encodeCustomFlags(array $flags): string
+    {
+        $out = [];
+        foreach ($flags as $tierId => $isCustom) {
+            if ($isCustom) {
+                $out[strtoupper((string) $tierId)] = true;
+            }
+        }
+        return json_encode($out) ?: '{}';
+    }
+
+    /**
+     * Inference for products whose Custom flags were never recorded
+     * (everything saved before Round 19): a tier whose stored price
+     * is set and differs from the LIVE suggestion (current cost,
+     * current business margin, current tier step) by more than the
+     * rounding tolerance was typed by the user - Custom. Anything
+     * else (matching the suggestion, or no stored price) followed
+     * the calculator - Auto.
+     *
+     * @param  object|array  $product
+     * @param  object|array|null  $business
+     * @return array<string, bool>
+     */
+    public static function inferCustomFlags($product, $business): array
+    {
+        $tiers = self::resolveTiers($business);
+        $stored = self::effectivePriceMap($product);
+        $suggested = self::suggestionsFor($product, $business, $tiers);
+        $flags = [];
+        foreach ($tiers as $tier) {
+            $id = (string) $tier['id'];
+            $price = (float) ($stored[$id] ?? 0);
+            $flags[$id] = $price > 0
+                && abs($price - (float) ($suggested[$id] ?? 0)) > self::CUSTOM_TOLERANCE;
+        }
+        return $flags;
+    }
+
+    /**
+     * The product's effective per-tier Custom flags: the recorded
+     * ones when they exist, the inference otherwise.
+     *
+     * @param  object|array  $product
+     * @param  object|array|null  $business
+     * @return array<string, bool>
+     */
+    public static function customFlags($product, $business): array
+    {
+        return self::decodeCustomFlags($product) ?? self::inferCustomFlags($product, $business);
+    }
+
+    /**
+     * THE effective-price resolver (Round 19), used by every read
+     * that displays or sells at a tier price:
+     *   - Custom tier: the stored price, exactly as the user set it.
+     *     It never moves when steps or margins change.
+     *   - Auto tier: the LIVE suggestion from the product's current
+     *     cost, the business's current margin and the tier's current
+     *     step - so editing a step %, or adding a tier, reprices
+     *     every Auto product the next time any screen loads, with no
+     *     product edit and no Recalculate press.
+     *   - A tier with no suggestion (no cost recorded) falls back to
+     *     the stored price, so cost-less products keep the prices
+     *     they have always shown.
+     * The map covers the business's CURRENT tier list only.
+     *
+     * @param  object|array  $product
+     * @param  object|array|null  $business
+     * @return array<string, float>
+     */
+    public static function resolvedPriceMap($product, $business): array
+    {
+        $tiers = self::resolveTiers($business);
+        $stored = self::effectivePriceMap($product);
+        $suggested = self::suggestionsFor($product, $business, $tiers);
+        $flags = self::customFlags($product, $business);
+        $out = [];
+        foreach ($tiers as $tier) {
+            $id = (string) $tier['id'];
+            $storedPrice = (float) ($stored[$id] ?? 0);
+            if (!empty($flags[$id]) && $storedPrice > 0) {
+                $out[$id] = $storedPrice;
+                continue;
+            }
+            $suggestion = (float) ($suggested[$id] ?? 0);
+            $out[$id] = $suggestion > 0 ? $suggestion : $storedPrice;
+        }
+        return $out;
+    }
+
+    /**
+     * The resolved selling price for one tier: the resolver's value,
+     * falling back to the first tier's resolved price, then to the
+     * legacy retail column - the same fallback shape priceForTier
+     * has always had, now over resolved prices.
+     *
+     * @param  object|array  $product
+     * @param  object|array|null  $business
+     */
+    public static function priceForTierResolved($product, $business, string $tierId): float
+    {
+        $tiers = self::resolveTiers($business);
+        $resolved = self::resolvedPriceMap($product, $business);
+        $needle = strtoupper(trim($tierId));
+        if (array_key_exists($needle, $resolved)) {
+            return (float) $resolved[$needle];
+        }
+        $firstId = strtoupper((string) ($tiers[0]['id'] ?? 'RETAIL'));
+        if (array_key_exists($firstId, $resolved)) {
+            return (float) $resolved[$firstId];
+        }
+        return (float) (is_array($product) ? ($product['retail_price'] ?? 0) : ($product->retail_price ?? 0));
+    }
+
+    /**
      * Suggested selling prices for every tier: floor = cost with the
      * owner margin applied (PERCENT or FLAT), each tier's suggestion
      * = floor x (1 + step/100), whole rupees - the exact semantics

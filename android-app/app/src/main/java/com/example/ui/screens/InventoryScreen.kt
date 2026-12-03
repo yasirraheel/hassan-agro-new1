@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
@@ -42,7 +41,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -642,14 +640,18 @@ private fun ProductStockCard(
 
             // Tier pricing strip: one pill per tier in the
             // business's dynamic tier list (Round 18), rows of 4.
+            // Prices are RESOLVED (Round 19): Custom prices as
+            // stored, Auto prices as the live suggestion, so the
+            // strip follows step % changes and new tiers on load.
             val cardTiers = business.pricingTiers()
+            val cardResolvedPrices = product.resolvedTierPrices(business)
             cardTiers.chunked(4).forEach { rowTiers ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     rowTiers.forEach { tier ->
-                        TierPricePill(tier.name, product.priceForTierId(tier.id, cardTiers), currency, Modifier.weight(1f))
+                        TierPricePill(tier.name, cardResolvedPrices[tier.id] ?: 0.0, currency, Modifier.weight(1f))
                     }
                     repeat(4 - rowTiers.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -795,7 +797,11 @@ private fun ProductEditorDialog(
     val formTiers = remember(business.id, business.pricingTiersJson) { business.pricingTiers() }
     val tierPriceTexts = remember(existing?.id, business.id) {
         mutableStateMapOf<String, String>().apply {
-            val map = existing?.tierPricesMap().orEmpty()
+            // Round 19: fields prefill from the RESOLVER - a Custom
+            // price as stored, an Auto price as the live suggestion -
+            // so opening this form after a step % change already
+            // shows the new Auto prices, no Recalculate needed.
+            val map = existing?.resolvedTierPrices(business).orEmpty()
             formTiers.forEach { tier ->
                 val v = map[tier.id] ?: 0.0
                 put(tier.id, if (v > 0.0) Formatters.formatWholePlain(v) else "")
@@ -804,12 +810,21 @@ private fun ProductEditorDialog(
     }
     val manualTiers = remember(existing?.id, business.id) {
         mutableStateMapOf<String, Boolean>().apply {
-            val map = existing?.tierPricesMap().orEmpty()
             formTiers.forEach { tier ->
-                put(tier.id, existing != null && (map[tier.id] ?: 0.0) > 0.0)
+                // Round 19: "manual" is the product's recorded (or
+                // inferred) Custom flag for the tier - never merely
+                // "a stored price exists", because Auto prices are
+                // stored too (the calculator materializes them).
+                put(tier.id, existing?.isTierPriceCustom(tier.id, business) == true)
             }
         }
     }
+
+    // The silent Auto/Custom tracking, persisted on every save:
+    // the tiers the user typed over, encoded for tierPriceCustomJson.
+    fun currentCustomFlagsJson(): String = CustomizationJson.encodeTierPriceCustom(
+        formTiers.filter { manualTiers[it.id] == true }.map { it.id }.toSet()
+    )
 
     // Smart Pricing Calculator state (Settings Profit Margin -> Auto-populated 4 tiers).
     // Tax is NOT part of price building: it is applied exactly once, at POS
@@ -905,6 +920,7 @@ private fun ProductEditorDialog(
                             tier.id to (tierPriceTexts[tier.id]?.toDoubleOrNull() ?: 0.0)
                         }
                     ),
+                    tierPriceCustomJson = currentCustomFlagsJson(),
                     mrpPrice = tierPriceTexts["MRP"]?.toDoubleOrNull() ?: 0.0,
                     distributorPrice = tierPriceTexts["DISTRIBUTOR"]?.toDoubleOrNull() ?: 0.0,
                     wholesalerPrice = tierPriceTexts["WHOLESALER"]?.toDoubleOrNull() ?: 0.0,
@@ -965,6 +981,7 @@ private fun ProductEditorDialog(
                         lowStockThreshold = lowStock.toIntOrNull() ?: 10,
                         purchasePrice = cost,
                         tierPricesJson = CustomizationJson.encodeTierPrices(resolvedPrices),
+                        tierPriceCustomJson = currentCustomFlagsJson(),
                         mrpPrice = resolvedPrices["MRP"] ?: 0.0,
                         distributorPrice = resolvedPrices["DISTRIBUTOR"] ?: 0.0,
                         wholesalerPrice = resolvedPrices["WHOLESALER"] ?: 0.0,
@@ -1226,44 +1243,18 @@ private fun ProductEditorDialog(
             }
         }
 
-        // Smart Cost & Margin Calculator (no tax: tax applies once, at checkout).
+        // Margin + tier price calculator (no tax: tax applies once, at checkout).
         // Flat section on the sheet itself (no tinted calculator box):
         // hairline dividers above and below separate it from the form fields.
+        // Round 19: no "Smart Cost & Margin Calculator" heading and no
+        // Recalculate button - the calculation is live as the user types
+        // in the cost / margin fields (the watcher applies it), so both
+        // were dead weight and the section now starts at the margin row.
         val liveSuggestion = computeLiveSuggestion()
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.AutoFixHigh,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Smart Cost & Margin Calculator",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    TextButton(shape = RoundedCornerShape(12.dp), 
-                        onClick = { applyAutoSuggestions(forceAll = true) },
-                        enabled = (purchasePrice.toDoubleOrNull() ?: 0.0) > 0.0,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .height(30.dp)
-                            .testTag("recalculate_tiers_button")
-                    ) {
-                        Text("Recalculate", style = MaterialTheme.typography.labelSmall)
-                    }
-                }
 
                 // No tax controls here on purpose: tax is applied exactly
                 // once, at POS checkout, from Tax Settings (default rate /
@@ -1355,13 +1346,17 @@ private fun ProductEditorDialog(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         Text(
-            text = "Selling Prices ($currency) (Auto-filled & Editable)",
+            text = "Selling Prices",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary
         )
 
         // One editable price field per tier in the business's
-        // dynamic tier list (Round 18), two per row.
+        // dynamic tier list (Round 18), two per row. Round 19: the
+        // tier's step % sits in the field label itself ("Retail
+        // (5%)") and there is NO status text under a field - the
+        // Auto/Custom tracking keeps working silently underneath
+        // (manualTiers), it is simply never displayed.
         formTiers.chunked(2).forEach { rowTiers ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 rowTiers.forEach { tier ->
@@ -1371,12 +1366,11 @@ private fun ProductEditorDialog(
                             tierPriceTexts[tier.id] = it
                             manualTiers[tier.id] = it.isNotBlank()
                         },
-                        label = { Text(tier.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingText = {
+                        label = {
                             Text(
-                                if (manualTiers[tier.id] == true) "Custom"
-                                else "Auto (+${Formatters.formatDecimal(tier.stepPercent)}%)",
-                                maxLines = 1
+                                "${tier.name} (${Formatters.formatDecimal(tier.stepPercent)}%)",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

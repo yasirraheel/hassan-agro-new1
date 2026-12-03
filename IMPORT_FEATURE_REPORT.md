@@ -745,3 +745,68 @@ Android: BusinessCustomization (PricingTierDef, dynamic calculator, form-price r
 1. Deploy the backend (ONE new migration: 2026_01_14) - this also runs the still-pending 2026_01_13 migration if it has not run yet.
 2. Rebuild the Android app in Android Studio (Room v10).
 3. Check: Customize Business shows your tiers as FO / Distributor / Wholesaler / Retail with steps 10 / 1 / 2 / 5 - unchanged until you edit. Add a test tier (e.g. Dealer), open a product, and its price field appears in the calculator; POS shows the new tier chip.
+
+## Round 19 (2026-12-03): Tier prices now resolve LIVE - Auto prices follow step % and new tiers with no product edit; calculator block cleaned up
+
+Asif's complaint after Round 18: adding a new tier in Customize Business, or changing an existing tier's step %, did NOT change the prices shown in Stock/Inventory and POS. Every product kept the prices frozen into its stored price map at its last form save; the new values only appeared after opening each product's Edit and pressing Recalculate. He wants prices to refresh automatically wherever they are shown or used, the moment those screens load, computed from the current tier list and percentages.
+
+### Root cause
+Round 18 made the tier LIST dynamic but kept PRICES as stored snapshots. The product form's calculator materialized its suggestions into products.tier_prices_json on every save, and every reader (POS, inventory, panel) served the stored map. Nothing at read time knew which stored prices were calculator-made (safe to move) and which the user had typed (must never move) - the form's Auto/Custom state (manualTiers) existed only as form-session UI state and was never persisted.
+
+### The resolver (one rule, both sides)
+Every price read for display or selling now goes through a single effective-price resolver - `PricingTierService::resolvedPriceMap / priceForTierResolved` on the backend, `ProductEntity.resolvedTierPrices / resolvedPriceForTierId` in the app - with identical semantics:
+
+- **Custom tier** (price the user typed): the stored price, exactly as set. It never moves when steps or margins change.
+- **Auto tier** (price the calculator made): the LIVE suggestion from the product's CURRENT purchase cost, the business's CURRENT margin settings (pricing_rules_json owner margin) and the tier's CURRENT step %. Never read from storage.
+- A tier with no stored price at all (e.g. a tier added after the product was saved) resolves to the live suggestion, so a new tier prices every Auto product immediately.
+- A tier whose suggestion is 0 (no cost recorded on the product) falls back to the stored price, so cost-less products keep the prices they have always shown.
+- Fallback shape is unchanged: unknown tier id -> first tier's resolved price -> legacy retail column.
+
+Converted readers - app: POS product tiles (BillingScreen), cart pricing on add / tier switch / customer pick / customer clear (AppViewModel), inventory product card tier pills (InventoryScreen). Panel: the products list Tier Prices column AND the edit form's prefill (both read the same resolved map in products.blade.php), and the single-business inventory CSV export. The product EDIT form keeps its behaviour (fields prefilled, live calculation while typing) but now prefills from the resolver, and its Auto/Custom state initializes from the persisted flags instead of "any stored price exists". Invoice documents keep their sale-time prices, as always.
+
+### Custom-flag persistence + the migration inference
+New storage: `products.tier_price_custom_json` - a JSON object {tierId: true} holding ONLY the Custom tiers. "{}" means "flags recorded, all Auto"; NULL/blank means "never recorded".
+
+- Backend migration `2026_01_15_000000_add_tier_price_custom_to_products.php` adds the column and backfills every NULL row by INFERENCE: for each product and tier of its business, a stored price that is set and differs from the live suggestion (current cost + margin + step) by more than Rs. 1 is Custom; anything else is Auto. The one-rupee tolerance is deliberate: suggestions are whole rupees (Round 9) while older stored prices can carry a sub-rupee artifact (1102.50 stored where today's suggestion is 1103) - that is rounding, not a user price. The migration is idempotent (only NULL rows are touched).
+- Room v10 -> v11 (MIGRATION_10_11) adds `tierPriceCustomJson TEXT NOT NULL DEFAULT ''`. No Room backfill is possible in SQL, so an unrecorded product's flags are INFERRED LIVE by the app resolver with the identical rule until the product is next saved or a sync pull delivers the server's recorded flags - both sides therefore agree on every product.
+- Form saves persist the flags from the form's (now silent) manual tracking: the app writes `tierPriceCustomJson` on both the Save and the abandoned-draft paths; the panel submits hidden `tier_custom[<id>]` inputs and AdminController stores them (with a suggestion-comparison fallback for submissions that carry no flags). Deleting a tier strips its flag along with its price, on both sides.
+- Sync carries the field both ways (`tierPriceCustomJson`): push accepts it with the Round 13/18 preservation guard (a push carrying no flags - an older app build - never erases recorded ones; when neither side has flags, the server derives them once at push time with the same inference); pull returns the recorded flags verbatim, blank when never recorded.
+
+### Calculator block cleanup (Asif's detailed spec, app AND panel forms)
+The Add/Edit Product form's calculator block was decluttered exactly as specified:
+
+- REMOVED the "Smart Cost & Margin Calculator" heading line and the "Recalculate" button. The calculation is already live as the user types in the cost/margin fields (the watcher applies it), so both were dead weight; everything below moves up.
+- REMOVED every status/helper text around the tier price fields: no "Auto filled and editable", no "(Rs.)" helper wording in the "Selling Prices" header (it is now just "Selling Prices"), and NO status line under a tier price at all - no "Auto (x%)", no "Custom", nothing, ever.
+- INSTEAD the tier's step % moved INTO the field label, in brackets next to the tier name: "Retail (5%)", "FO (10%)".
+- Internal behaviour unchanged: live auto-calculation while typing stays, and the Auto/Custom tracking keeps working silently underneath (it is what the resolver reads) - only the visible wording went.
+
+Before (both forms had the same shape):
+```
+Smart Cost & Margin Calculator                    [ Recalculate ]
+[ Profit % ] [ Flat Rs. ]   [ Min Margin: 30            ]
+Landed Cost: Rs. 1,000 - Base Floor: Rs. 1,300
+Selling Prices (Rs.) (Auto-filled & Editable)
+[ Retail              ]  [ Wholesaler           ]
+  Auto (+5%)               Auto (+2%)
+[ Distributor         ]  [ FO                   ]
+  Auto (+1%)               Auto (+10%)
+```
+After:
+```
+[ Profit % ] [ Flat Rs. ]   [ Min Margin: 30            ]
+Landed Cost: Rs. 1,000 - Base Floor: Rs. 1,300
+Selling Prices
+[ Retail (5%)         ]  [ Wholesaler (2%)      ]
+[ Distributor (1%)    ]  [ FO (10%)             ]
+```
+
+### Verification (isolated rig, production untouched)
+- Backend rig 18/18 (fresh pre-Round-19 schema, migration run standalone, twice): inference on the all-Auto product records {}; the mixed product records only {RETAIL: true} (typed 1500 vs suggestion 1365); THE known cost-1000 parity product (margin 5%, steps 12/5/0/20, stored 1176 / 1102.50 / 1050 / 1260) infers ALL Auto - the 1102.50 wholesaler price sits within the one-rupee tolerance of the 1103 suggestion; second migration run changes nothing. Resolver: baseline matches suggestions; Retail step 5->7 moves the Auto product 1365 -> 1391 with NO product edit while the Custom product stays 1500 (and the POS read agrees); Wholesaler step 2->4 moves BOTH products' Auto wholesaler price 1326 -> 1352 while the Custom Retail stays 1500; adding a "Dealer" tier at step 8 makes its price (1404) appear in both products' resolved maps and POS reads immediately. A product whose flags are NULL again (old-build write) still infers live and resolves identically.
+- Sync round trip over real HTTP 8/8: login; push with flags -> pull returns {RETAIL: true} exactly; old-build push without the field -> recorded flags preserved; brand-new unflagged product pushed -> the server derives {RETAIL: true} by inference at push time.
+- Panel (Playwright, 1366px + 390px) 17/17 + save flow 6/6: the products list renders the resolved values (Auto Product Retail 2,000 inferred-Custom / Wholesaler 1,352 / Dealer 1,404; Mixed Product Retail 1,500 / Wholesaler 1,352); the edit form contains no "Smart Cost" heading, no Recalculate button, no "Auto-filled" wording and zero hint elements; the Retail label reads "Retail (7%)"; the field prefills 1500 from the resolver; the hidden flags read tier_custom[RETAIL]=1, tier_custom[WHOLESALER]=0; typing 2000 over Wholesaler and saving persists flags {RETAIL: true, WHOLESALER: true} and the 2000 price while untouched tiers stay Auto; no horizontal overflow at 390px.
+- Android: static audit only (no Android SDK here; Asif's Android Studio build is the runtime check). String/comment-aware brace/paren/bracket balance 0 on all 8 edited Kotlin files; no remaining priceForTierId( call sites outside its own definition (all readers use the resolver); the two imports orphaned by the heading/button removal (AutoFixHigh, TextButton) were removed.
+
+### What Asif must do (round 19)
+1. Deploy the backend (ONE new migration: 2026_01_15) - this also runs any still-pending earlier migrations (2026_01_13 / 2026_01_14) if they have not run yet.
+2. Rebuild the Android app in Android Studio (Room v11).
+3. Check: in Customize Business change a tier's step % (e.g. Retail 5 -> 7) and open Stock or POS - every Auto product's price for that tier has already moved; a price you once typed by hand on any product has NOT moved. Add a new tier and it is priced everywhere at once. Open a product's Edit: no calculator heading, no Recalculate button, no Auto/Custom words - just the tier fields labelled like "Retail (7%)".

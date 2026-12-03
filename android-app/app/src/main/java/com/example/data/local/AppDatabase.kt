@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PurchaseImportEntity::class,
         PurchaseImportItemEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -325,6 +325,21 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // v11: per-tier Auto / Custom price flags (Round 19).
+        // products gains tierPriceCustomJson (a JSON object
+        // {tierId: true} holding only the Custom tiers). It starts
+        // empty, meaning "flags never recorded": the resolver then
+        // infers them live (a stored price that differs from the
+        // live suggestion is Custom), exactly like the backend
+        // migration's backfill, until the product is next saved or
+        // a sync pull delivers the server's recorded flags.
+        // Synced with the backend products.tier_price_custom_json.
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE products ADD COLUMN tierPriceCustomJson TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -335,7 +350,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "hassan_agro_ledger.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                     .build()
                     .also { INSTANCE = it }
             }

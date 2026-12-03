@@ -248,6 +248,16 @@ data class ProductEntity(
     // on every save. Empty means "not stored yet" - tierPricesMap()
     // then serves the legacy columns, so old data resolves exactly.
     val tierPricesJson: String = "",
+    // Per-tier Auto / Custom flags (Round 19): JSON object
+    // {tierId: true} holding ONLY the tiers whose price the user
+    // typed (Custom). A Custom price is served from tierPricesJson
+    // forever; an Auto tier's price is never read from storage at
+    // all - it is the live calculator suggestion (see
+    // resolvedTierPrices). Empty means the flags were never
+    // recorded; readers then infer them live with the same rule the
+    // backend migration used (a stored price that differs from the
+    // live suggestion is Custom).
+    val tierPriceCustomJson: String = "",
     val performedById: String = "",
     val performedByName: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
@@ -296,6 +306,97 @@ data class ProductEntity(
         val firstId = tiers.firstOrNull()?.id
         if (firstId != null) {
             map[firstId]?.let { return it }
+        }
+        return retailPrice
+    }
+
+    /** The recorded Custom tier ids, or null when never recorded. */
+    fun recordedCustomTierIds(): Set<String>? =
+        CustomizationJson.decodeTierPriceCustom(tierPriceCustomJson)
+
+    /**
+     * Live calculator suggestions for this product in its business:
+     * the product's CURRENT purchase cost run through the business's
+     * CURRENT margin rules and CURRENT tier steps. Mirrors
+     * PricingTierService::suggestionsFor on the backend.
+     */
+    fun suggestedTierPrices(business: BusinessEntity): Map<String, Double> {
+        val rules = business.pricingRules()
+        return calculateSuggestedTierPricesDynamic(
+            purchasePrice = purchasePrice,
+            taxRatePercent = 0.0,
+            taxIncludedInCost = true,
+            marginMode = rules.ownerMarginMode,
+            marginValue = rules.ownerMarginValue,
+            tiers = business.pricingTiers()
+        ).prices
+    }
+
+    /**
+     * Whether this product's price for a tier is Custom (typed by
+     * the user, frozen) rather than Auto (calculator-following).
+     * Recorded flags win. When the flags were never recorded, the
+     * answer is inferred live with the migration's rule: a stored
+     * price that is set and differs from the live suggestion by
+     * more than one rupee (the whole-rupee rounding tolerance) was
+     * typed; anything else followed the calculator.
+     */
+    fun isTierPriceCustom(tierId: String, business: BusinessEntity): Boolean {
+        val needle = tierId.trim().uppercase()
+        recordedCustomTierIds()?.let { return needle in it }
+        val stored = tierPricesMap()[needle] ?: 0.0
+        if (stored <= 0.0) return false
+        val suggestion = suggestedTierPrices(business)[needle] ?: 0.0
+        return kotlin.math.abs(stored - suggestion) > 1.0
+    }
+
+    /**
+     * THE effective-price resolver (Round 19), used by every read
+     * that displays or sells at a tier price:
+     *   - Custom tier: the stored price, exactly as set. It never
+     *     moves when steps or margins change.
+     *   - Auto tier: the LIVE suggestion from the current cost,
+     *     margin and step - so editing a step %, or adding a tier,
+     *     reprices every Auto product the next time any screen
+     *     loads, with no product edit and no Recalculate press.
+     *   - A tier with no suggestion (no cost recorded) falls back
+     *     to the stored price, so cost-less products keep the
+     *     prices they have always shown.
+     * The map covers the business's CURRENT tier list only.
+     * Mirrors PricingTierService::resolvedPriceMap on the backend.
+     */
+    fun resolvedTierPrices(business: BusinessEntity): Map<String, Double> {
+        val tiers = business.pricingTiers()
+        val stored = tierPricesMap()
+        val suggested = suggestedTierPrices(business)
+        val recorded = recordedCustomTierIds()
+        return tiers.associate { tier ->
+            val storedPrice = stored[tier.id] ?: 0.0
+            val isCustom = recorded?.let { tier.id in it }
+                ?: (storedPrice > 0.0 &&
+                    kotlin.math.abs(storedPrice - (suggested[tier.id] ?: 0.0)) > 1.0)
+            val suggestion = suggested[tier.id] ?: 0.0
+            tier.id to when {
+                isCustom && storedPrice > 0.0 -> storedPrice
+                suggestion > 0.0 -> suggestion
+                else -> storedPrice
+            }
+        }
+    }
+
+    /**
+     * The resolved selling price for one tier: the resolver's
+     * value, falling back to the first tier's resolved price, then
+     * to the legacy retail column - the same fallback shape
+     * priceForTierId has always had, now over resolved prices.
+     */
+    fun resolvedPriceForTierId(tierId: String, business: BusinessEntity): Double {
+        val resolved = resolvedTierPrices(business)
+        val needle = tierId.trim().uppercase()
+        resolved[needle]?.let { return it }
+        val firstId = business.pricingTiers().firstOrNull()?.id
+        if (firstId != null) {
+            resolved[firstId]?.let { return it }
         }
         return retailPrice
     }

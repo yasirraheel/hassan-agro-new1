@@ -272,6 +272,51 @@ object CustomizationJson {
         }
     }
 
+    /**
+     * Encodes a product's per-tier Custom flags (Round 19) as a JSON
+     * object holding ONLY the Custom tier ids ({id: true}). An empty
+     * set encodes as "{}", which still means "flags recorded, every
+     * tier is Auto" - distinct from a blank string, which means the
+     * flags were never recorded.
+     */
+    fun encodeTierPriceCustom(customTierIds: Set<String>): String {
+        val obj = JSONObject()
+        customTierIds.forEach { id -> obj.put(id.uppercase(), true) }
+        return obj.toString()
+    }
+
+    /**
+     * Decodes recorded Custom flags. Returns null when the stored
+     * value is blank or invalid (flags never recorded - readers then
+     * infer them live, see [ProductEntity.isTierPriceCustom]);
+     * otherwise the set of Custom tier ids, possibly empty. Both the
+     * object form ({id: true}) and a plain list of ids are accepted.
+     */
+    fun decodeTierPriceCustom(json: String?): Set<String>? {
+        if (json.isNullOrBlank()) return null
+        return try {
+            val trimmed = json.trim()
+            if (trimmed.startsWith("[")) {
+                val arr = JSONArray(trimmed)
+                val out = mutableSetOf<String>()
+                for (i in 0 until arr.length()) {
+                    val id = arr.optString(i).trim().uppercase()
+                    if (id.isNotEmpty()) out.add(id)
+                }
+                out
+            } else {
+                val obj = JSONObject(trimmed)
+                val out = mutableSetOf<String>()
+                obj.keys().forEach { key ->
+                    if (obj.optBoolean(key, false)) out.add(key.uppercase())
+                }
+                out
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun encodePricingRules(rules: PricingMarginRules): String {
         return JSONObject().apply {
             put("ownerMarginMode", rules.ownerMarginMode)

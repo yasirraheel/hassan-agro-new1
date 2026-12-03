@@ -120,9 +120,10 @@ class SyncController extends Controller
         $hasPurchaseImportTables = Schema::hasTable('purchase_imports') && Schema::hasTable('purchase_import_items');
         $hasPricingTiersCol = Schema::hasColumn('businesses', 'pricing_tiers_json');
         $hasProductTierPricesCol = Schema::hasColumn('products', 'tier_prices_json');
+        $hasProductTierCustomCol = Schema::hasColumn('products', 'tier_price_custom_json');
 
         DB::transaction(function () use (
-            $request, $serverTime, $user, $actor, $hasTaxPresetsCol, $hasPricingRulesCol, $hasCustomersTable, $hasInvoiceCustomerCol, $hasInvoiceDuesCols, $hasProductVendorCols, $hasProductCompanyPolicyCols, $hasPurchaseImportTables, $hasPricingTiersCol, $hasProductTierPricesCol
+            $request, $serverTime, $user, $actor, $hasTaxPresetsCol, $hasPricingRulesCol, $hasCustomersTable, $hasInvoiceCustomerCol, $hasInvoiceDuesCols, $hasProductVendorCols, $hasProductCompanyPolicyCols, $hasPurchaseImportTables, $hasPricingTiersCol, $hasProductTierPricesCol, $hasProductTierCustomCol
         ) {
             foreach ($request->input('businesses', []) as $b) {
                 $bizId = (string) ($b['id'] ?? '');
@@ -319,6 +320,29 @@ class SyncController extends Controller
                         $prodPayload['tier_prices_json'] = $existingTierPrices;
                     } else {
                         $prodPayload['tier_prices_json'] = json_encode(PricingTierService::legacyPriceMap($prodPayload));
+                    }
+                }
+                if ($hasProductTierCustomCol) {
+                    // Per-tier Auto/Custom flags (Round 19), with the
+                    // same preservation guard as the price map: a push
+                    // that carries no flags (an app build from before
+                    // Round 19) never erases recorded ones. When
+                    // neither side has flags yet, they are derived
+                    // once, here, by the same inference the Round 19
+                    // migration backfill uses (a stored price that
+                    // differs from the live suggestion is Custom), so
+                    // the server always ends up with recorded flags.
+                    $incomingTierCustom = trim((string) ($p['tierPriceCustomJson'] ?? ''));
+                    $existingTierCustom = trim((string) ($existing->tier_price_custom_json ?? ''));
+                    if ($incomingTierCustom !== '') {
+                        $prodPayload['tier_price_custom_json'] = $incomingTierCustom;
+                    } elseif ($existingTierCustom !== '') {
+                        $prodPayload['tier_price_custom_json'] = $existingTierCustom;
+                    } else {
+                        $bizForFlags = DB::table('businesses')->where('id', $bizId)->first();
+                        $prodPayload['tier_price_custom_json'] = PricingTierService::encodeCustomFlags(
+                            PricingTierService::inferCustomFlags($prodPayload, $bizForFlags)
+                        );
                     }
                 }
 
@@ -978,6 +1002,7 @@ class SyncController extends Controller
         $hasInvoiceDuesCols = Schema::hasColumn('invoices', 'previous_dues') && Schema::hasColumn('invoices', 'total_dues');
         $hasPricingTiersCol = Schema::hasColumn('businesses', 'pricing_tiers_json');
         $hasProductTierPricesCol = Schema::hasColumn('products', 'tier_prices_json');
+        $hasProductTierCustomCol = Schema::hasColumn('products', 'tier_price_custom_json');
         $since = (int) $request->query('since', 0);
         $serverTime = $this->nowMs();
 
@@ -1076,6 +1101,13 @@ class SyncController extends Controller
                 ? (trim((string) ($p->tier_prices_json ?? '')) !== ''
                     ? (string) $p->tier_prices_json
                     : (string) json_encode(PricingTierService::legacyPriceMap($p)))
+                : '',
+            // Per-tier Auto/Custom flags (Round 19): the recorded
+            // flags verbatim. Blank means "never recorded" - the app
+            // then infers them live with the identical rule (stored
+            // price vs live suggestion), so both sides agree.
+            'tierPriceCustomJson' => $hasProductTierCustomCol
+                ? (string) ($p->tier_price_custom_json ?? '')
                 : '',
             'performedById' => (string) ($p->performed_by_id ?? ''),
             'performedByName' => (string) ($p->performed_by_name ?? ''),

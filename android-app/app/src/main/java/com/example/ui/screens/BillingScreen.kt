@@ -726,7 +726,11 @@ private fun PosProductTile(
     val semantic = LocalSemanticColors.current
     val isExpired = business.trackExpiry && Formatters.expiryStatus(product.expiryDateMillis) == ExpiryStatus.EXPIRED
     val outOfStock = product.stockQty <= 0
-    val tierPrice = product.priceForTierId(business.resolveTierId(pricingTierId), business.pricingTiers())
+    // Round 19: the tile price is the RESOLVED price - a Custom
+    // tier price as stored, an Auto one as the live suggestion, so
+    // a step % change shows here on the next load with no product
+    // edit.
+    val tierPrice = product.resolvedPriceForTierId(business.resolveTierId(pricingTierId), business)
     val currency = business.resolvedCurrency()
 
     // One flat card only (no shadow, no translucent fill, no inner box):

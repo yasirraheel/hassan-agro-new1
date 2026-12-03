@@ -643,6 +643,23 @@ class AdminController extends Controller
                     $update['tier_prices_json'] = json_encode($map);
                 }
             }
+            if (Schema::hasColumn('products', 'tier_price_custom_json')) {
+                // Round 19: a deleted tier's Custom flag goes with
+                // its price (only when flags were recorded; an
+                // unrecorded product keeps inferring live for the
+                // surviving tiers).
+                $recordedFlags = PricingTierService::decodeCustomFlags($product);
+                if ($recordedFlags !== null) {
+                    $keptFlags = array_filter(
+                        $recordedFlags,
+                        static fn ($isCustom, $tierId) => !in_array($tierId, $removedIds, true),
+                        ARRAY_FILTER_USE_BOTH
+                    );
+                    if ($keptFlags !== $recordedFlags) {
+                        $update['tier_price_custom_json'] = PricingTierService::encodeCustomFlags($keptFlags);
+                    }
+                }
+            }
             if ($update !== []) {
                 $update['updated_at_ms'] = $now;
                 $update['server_modified_at_ms'] = $now;
@@ -736,6 +753,55 @@ class AdminController extends Controller
         // Whole rupees only: the form shows whole prices, so whole
         // prices are what save (no hidden paisas in any price field).
         return PricingTierService::resolveFormPrices($typed, $suggested, $tiers);
+    }
+
+    /**
+     * The per-tier Auto/Custom flags (Round 19) for a product form
+     * save, encoded for products.tier_price_custom_json. The form
+     * submits its silent manual-tier tracking as tier_custom[<id>]
+     * hidden inputs (a field the admin typed over is Custom; an
+     * untouched one is Auto) - those win when present. When a
+     * submission carries no flags (an older form), they are derived
+     * by comparing each resolved price with the live suggestion the
+     * form itself was showing: a price that differs from the
+     * suggestion by more than the rounding tolerance was typed.
+     *
+     * @param array<string, mixed> $data
+     * @param array<string, float> $resolvedPrices
+     */
+    private function productFormTierCustomJson(array $data, array $resolvedPrices, float $purchasePrice): string
+    {
+        $biz = DB::table('businesses')->where('id', (string) ($data['business_id'] ?? ''))->first();
+        $tiers = PricingTierService::resolveTiers($biz);
+
+        if (isset($data['tier_custom']) && is_array($data['tier_custom'])) {
+            $flags = [];
+            foreach ($tiers as $tier) {
+                $id = (string) $tier['id'];
+                $raw = $data['tier_custom'][$id] ?? ($data['tier_custom'][strtolower($id)] ?? null);
+                $flags[$id] = $raw !== null && $raw !== '' && $raw !== '0' && $raw !== 0 && $raw !== false;
+            }
+            return PricingTierService::encodeCustomFlags($flags);
+        }
+
+        $suggested = $purchasePrice > 0
+            ? $this->computeSuggestedTiersForBusiness(
+                (string) ($data['business_id'] ?? ''),
+                $purchasePrice,
+                isset($data['margin_mode']) ? (string) $data['margin_mode'] : null,
+                isset($data['margin_value']) && $data['margin_value'] !== null && $data['margin_value'] !== ''
+                    ? (float) $data['margin_value']
+                    : null
+            )
+            : [];
+        $flags = [];
+        foreach ($tiers as $tier) {
+            $id = (string) $tier['id'];
+            $price = (float) ($resolvedPrices[$id] ?? 0);
+            $flags[$id] = $price > 0
+                && abs($price - (float) ($suggested[$id] ?? 0)) > PricingTierService::CUSTOM_TOLERANCE;
+        }
+        return PricingTierService::encodeCustomFlags($flags);
     }
 
     /**
@@ -1256,6 +1322,8 @@ class AdminController extends Controller
             'retail_price' => ['nullable', 'numeric', 'min:0'],
             'tier_prices' => ['nullable', 'array'],
             'tier_prices.*' => ['nullable', 'numeric', 'min:0'],
+            'tier_custom' => ['nullable', 'array'],
+            'tier_custom.*' => ['nullable'],
             'vendor_id' => ['nullable', 'string', 'max:64'],
             'vendor_settlement_mode' => ['nullable', 'string', 'in:NONE,VENDOR_ACCOUNT,DIRECT_PAYMENT'],
             'margin_mode' => ['nullable', 'string', 'in:PERCENT,FLAT'],
@@ -1322,6 +1390,13 @@ class AdminController extends Controller
             // columns above mirror it for the legacy tier ids.
             $productInsert['tier_prices_json'] = json_encode($tiers);
         }
+        if (Schema::hasColumn('products', 'tier_price_custom_json')) {
+            // Per-tier Auto/Custom flags (Round 19): which of the
+            // prices above the admin typed (Custom) and which the
+            // calculator produced (Auto). Auto prices are resolved
+            // live at read time from then on.
+            $productInsert['tier_price_custom_json'] = $this->productFormTierCustomJson($data, $tiers, $purchasePrice);
+        }
         if ($saveAsDraft && Schema::hasColumn('products', 'is_draft')) {
             $productInsert['is_draft'] = true;
         }
@@ -1384,6 +1459,8 @@ class AdminController extends Controller
             'retail_price' => ['nullable', 'numeric', 'min:0'],
             'tier_prices' => ['nullable', 'array'],
             'tier_prices.*' => ['nullable', 'numeric', 'min:0'],
+            'tier_custom' => ['nullable', 'array'],
+            'tier_custom.*' => ['nullable'],
             'vendor_id' => ['nullable', 'string', 'max:64'],
             'vendor_settlement_mode' => ['nullable', 'string', 'in:NONE,VENDOR_ACCOUNT,DIRECT_PAYMENT'],
             'margin_mode' => ['nullable', 'string', 'in:PERCENT,FLAT'],
@@ -1434,6 +1511,10 @@ class AdminController extends Controller
         }
         if (Schema::hasColumn('products', 'tier_prices_json')) {
             $prodUpdate['tier_prices_json'] = json_encode($tiers);
+        }
+        if (Schema::hasColumn('products', 'tier_price_custom_json')) {
+            // Per-tier Auto/Custom flags (Round 19), same as store.
+            $prodUpdate['tier_price_custom_json'] = $this->productFormTierCustomJson($data, $tiers, $purchasePrice);
         }
         DB::table('products')->where('id', $id)->update($prodUpdate);
         $newProduct = DB::table('products')->where('id', $id)->first();
@@ -2861,8 +2942,9 @@ class AdminController extends Controller
         $selectedTiers = $selectedBizId !== ''
             ? PricingTierService::resolveTiers($businesses->firstWhere('id', $selectedBizId))
             : [];
+        $selectedBiz = $selectedBizId !== '' ? $businesses->firstWhere('id', $selectedBizId) : null;
 
-        return response()->streamDownload(function () use ($rows, $bizMap, $selectedTiers) {
+        return response()->streamDownload(function () use ($rows, $bizMap, $selectedTiers, $selectedBiz) {
             $out = fopen('php://output', 'w');
             $priceHeaders = $selectedTiers !== []
                 ? array_map(static fn ($t) => (string) $t['name'], $selectedTiers)
@@ -2875,7 +2957,9 @@ class AdminController extends Controller
             foreach ($rows as $p) {
                 $exp = $p->expiry_date_millis > 0 ? Carbon::createFromTimestampMs($p->expiry_date_millis)->format('Y-m-d') : '';
                 if ($selectedTiers !== []) {
-                    $map = PricingTierService::effectivePriceMap($p);
+                    // Round 19: exported prices are the RESOLVED ones,
+                    // the same values the products list shows.
+                    $map = PricingTierService::resolvedPriceMap($p, $selectedBiz);
                     $prices = array_map(static fn ($t) => $map[(string) $t['id']] ?? 0, $selectedTiers);
                 } else {
                     $prices = [$p->mrp_price, $p->distributor_price, $p->wholesaler_price, $p->retail_price];

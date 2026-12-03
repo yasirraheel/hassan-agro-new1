@@ -1366,9 +1366,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun BillingDraftState.revertTierAfterCustomerRemoved(): BillingDraftState {
         val revertTo = tierBeforeCustomerPick ?: return this
-        val tiers = activeBusiness.value.pricingTiers()
+        val business = activeBusiness.value
         val repriced = cartLines.map { line ->
-            line.copy(unitPrice = line.product.priceForTierId(revertTo, tiers))
+            line.copy(unitPrice = line.product.resolvedPriceForTierId(revertTo, business))
         }
         return copy(
             pricingTierId = revertTo,
@@ -1399,11 +1399,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         // dynamic list (Round 18); a tier that no longer exists falls
         // back to the list's first tier.
         val business = activeBusiness.value
-        val tiers = business.pricingTiers()
         val preferredTierId = business.resolveTierId(customer.pricingTier)
         _billingDraft.update { draft ->
             val repriced = draft.cartLines.map { line ->
-                line.copy(unitPrice = line.product.priceForTierId(preferredTierId, tiers))
+                line.copy(unitPrice = line.product.resolvedPriceForTierId(preferredTierId, business))
             }
             draft.copy(
                 customerId = customer.id,
@@ -1451,11 +1450,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateBillingTier(tierId: String) {
         val business = activeBusiness.value
-        val tiers = business.pricingTiers()
         val resolvedTierId = business.resolveTierId(tierId)
         _billingDraft.update { draft ->
             val repriced = draft.cartLines.map { line ->
-                line.copy(unitPrice = line.product.priceForTierId(resolvedTierId, tiers))
+                line.copy(unitPrice = line.product.resolvedPriceForTierId(resolvedTierId, business))
             }
             draft.copy(pricingTierId = resolvedTierId, cartLines = repriced)
         }
@@ -1519,9 +1517,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } else {
                 val business = activeBusiness.value
-                val unitPrice = product.priceForTierId(
+                // Round 19: cart prices are RESOLVED prices - a
+                // Custom tier price as stored, an Auto one as the
+                // live suggestion for the current steps.
+                val unitPrice = product.resolvedPriceForTierId(
                     business.resolveTierId(draft.pricingTierId),
-                    business.pricingTiers()
+                    business
                 )
                 updated.add(BillingCartLine(product = product, quantity = 1, unitPrice = unitPrice))
             }

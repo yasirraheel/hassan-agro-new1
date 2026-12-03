@@ -505,10 +505,21 @@ class HassanAgroRepository(
                 }
             }
             if (!hasRemovedPrice && !legacyTouched) return@forEach
+            // Round 19: a deleted tier's Custom flag goes with its
+            // price (only when flags were recorded; an unrecorded
+            // product keeps inferring live for the surviving tiers).
+            val recordedCustom = product.recordedCustomTierIds()
             var stripped = product.copy(
                 tierPricesJson = com.example.data.local.CustomizationJson.encodeTierPrices(
                     map.filterKeys { it !in removedIds }
                 ),
+                tierPriceCustomJson = if (recordedCustom != null) {
+                    com.example.data.local.CustomizationJson.encodeTierPriceCustom(
+                        recordedCustom.filter { it !in removedIds }.toSet()
+                    )
+                } else {
+                    product.tierPriceCustomJson
+                },
                 updatedAt = now,
                 syncStatus = SyncStatus.PENDING.name
             )
@@ -545,10 +556,11 @@ class HassanAgroRepository(
         val actorName = session.userName.ifBlank { "Owner" }
         var serverResetConfirmed = false
         var serverMessage: String? = null
+        var preSyncSucceeded = false
 
         if (AppSecurityVault.isConfigured(context) && session.authToken.isNotBlank()) {
             // Best-effort push of any pending local changes first so the server backup snapshot captures everything
-            runCatching { syncWithCustomServer() }
+            preSyncSucceeded = runCatching { syncWithCustomServer() }.getOrNull()?.success == true
             runCatching {
                 val deviceId = prefs.ensureDeviceId()
                 val api = CustomServerClientFactory.createApi(context, session.authToken, deviceId)
@@ -573,7 +585,12 @@ class HassanAgroRepository(
         }
 
         val now = System.currentTimeMillis()
-        val syncStatus = if (serverResetConfirmed) SyncStatus.SYNCED.name else SyncStatus.PENDING.name
+        // SYNCED is only honest when the server reset ran AND the pre-reset
+        // push actually landed. If that push failed, some records may exist
+        // only on this phone; marking their deletes SYNCED would strand them
+        // (never delivered, and missing from the server restore snapshot),
+        // so they stay PENDING and the next sync delivers them.
+        val syncStatus = if (serverResetConfirmed && preSyncSucceeded) SyncStatus.SYNCED.name else SyncStatus.PENDING.name
         var localCleared = 0
 
         db.withTransaction {

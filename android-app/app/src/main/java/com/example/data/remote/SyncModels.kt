@@ -250,6 +250,10 @@ data class ProductDto(
     val wholesalerPrice: Double = 0.0,
     val retailPrice: Double = 0.0,
     val tierPricesJson: String = "",
+    // Per-tier Auto/Custom flags (Round 19): the recorded flags
+    // verbatim. Blank means "never recorded" - the resolver then
+    // infers them live with the migration's rule.
+    val tierPriceCustomJson: String = "",
     val performedById: String = "",
     val performedByName: String = "",
     val updatedAt: Long = 0L,
@@ -600,6 +604,10 @@ fun ProductEntity.toDto() = ProductDto(
     // legacy columns), so the server always receives a full map
     // even for a product whose map was never stored locally.
     tierPricesJson = CustomizationJson.encodeTierPrices(tierPricesMap()),
+    // The recorded Auto/Custom flags go up verbatim; blank stays
+    // blank (never recorded) and the server's preservation guard
+    // keeps whatever flags it already holds for the product.
+    tierPriceCustomJson = tierPriceCustomJson,
     performedById = performedById,
     performedByName = performedByName,
     updatedAt = updatedAt,
@@ -629,6 +637,7 @@ fun ProductDto.toEntity() = ProductEntity(
     wholesalerPrice = wholesalerPrice,
     retailPrice = retailPrice,
     tierPricesJson = tierPricesJson,
+    tierPriceCustomJson = tierPriceCustomJson,
     performedById = performedById,
     performedByName = performedByName,
     updatedAt = updatedAt,
